@@ -113,11 +113,12 @@ export const ExecutiveDashboardPage: React.FC = () => {
         actions: filteredActions,
         budgets: visibleBudgets,
         operationalKpis,
-        snapshots: healthSnapshots,
+        snapshots: campusFilter === 'ALL' ? healthSnapshots : [],
         departmentId: activeDepartment?.id ?? null,
       }),
     [
       activeDepartment?.id,
+      campusFilter,
       filteredActions,
       filteredProjects,
       filteredRisks,
@@ -159,10 +160,11 @@ export const ExecutiveDashboardPage: React.FC = () => {
         actions: filteredActions,
         budgets: visibleBudgets,
         operationalKpis,
-        snapshots: healthSnapshots,
+        snapshots: campusFilter === 'ALL' ? healthSnapshots : [],
       }),
     [
       activeDepartment,
+      campusFilter,
       departments,
       filteredActions,
       filteredProjects,
@@ -325,29 +327,31 @@ export const ExecutiveDashboardPage: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* 2. 30-Second Executive Outcome Layer */}
-          <EnterpriseHealthHero
-            health={enterpriseHealth}
-            scopeLabel={activeDepartmentLabel}
-            isSuperAdmin={isSuperAdmin}
-            canViewOperations={!isOwnerScoped}
-            onCaptureSnapshot={() => void captureHealthSnapshot()}
-          />
+          {/* 2. 30-Second Executive Outcome Layer (Super Admin only) */}
+          {isSuperAdmin && (
+            <>
+              <EnterpriseHealthHero
+                health={enterpriseHealth}
+                scopeLabel={activeDepartmentLabel}
+                isSuperAdmin={isSuperAdmin}
+                canViewOperations={isSuperAdmin}
+                onCaptureSnapshot={() => void captureHealthSnapshot()}
+              />
 
-          <LeadershipFocusPanel
-            focusItems={leadershipFocus.items}
-            blockedCapitalNgn={leadershipFocus.blockedCapitalNgn}
-            blockedProjectCount={leadershipFocus.blockedProjectCount}
-            blockerBreakdown={blockerBreakdown}
-            getDepartmentName={getDepartmentName}
-          />
+              <LeadershipFocusPanel
+                focusItems={leadershipFocus.items}
+                blockedCapitalNgn={leadershipFocus.blockedCapitalNgn}
+                blockedProjectCount={leadershipFocus.blockedProjectCount}
+                blockerBreakdown={blockerBreakdown}
+                getDepartmentName={getDepartmentName}
+              />
 
-          {isOrgWide && (
-            <DepartmentScorecardTable
-              rows={departmentScorecard}
-              selectedDepartmentId={selectedDepartmentId}
-              onSelectDepartment={setSelectedDepartmentId}
-            />
+              <DepartmentScorecardTable
+                rows={departmentScorecard}
+                selectedDepartmentId={selectedDepartmentId}
+                onSelectDepartment={setSelectedDepartmentId}
+              />
+            </>
           )}
 
           {/* 3. Clickable Executive KPIs & Status Key */}

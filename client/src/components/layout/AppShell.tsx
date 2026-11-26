@@ -21,7 +21,6 @@ import { DEMO_USERS } from '../../data/demoData';
 import { GOVERNANCE_META } from '../../lib/formatters';
 import { DepartmentBadge, RoleBadge } from '../ui/Badges';
 import { GslLogo } from '../ui/GslLogo';
-import { ToastContainer } from '../ui/ToastContainer';
 
 // Route-to-header title mapping displayed inside the sticky top bar
 const PAGE_TITLES: Record<string, string> = {
@@ -41,6 +40,7 @@ export const AppShell: React.FC = () => {
     profile,
     role,
     departmentId,
+    isSuperAdmin,
     canManageUsers,
     canManageDepartments,
     canViewBudgets,
@@ -77,7 +77,7 @@ export const AppShell: React.FC = () => {
     { to: '/dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
     { to: '/projects', label: 'Master Portfolio', icon: FolderKanban },
     { to: '/governance', label: 'Risks & Actions', icon: AlertTriangle },
-    ...(role !== 'Project Owner'
+    ...(isSuperAdmin
       ? [{ to: '/operations', label: 'Operational KPIs', icon: Activity }]
       : []),
     ...(canViewBudgets
@@ -292,8 +292,6 @@ export const AppShell: React.FC = () => {
           </div>
         </footer>
       </div>
-
-      <ToastContainer />
     </div>
   );
 };

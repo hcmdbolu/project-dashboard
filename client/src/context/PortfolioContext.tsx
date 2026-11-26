@@ -5,6 +5,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -138,6 +139,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     canDeleteProject,
     profile,
   } = useAuth();
+  // Stable identity key: changes only on real sign-in/out, never on silent token refreshes
+  const userId = session?.user?.id ?? null;
 
   const [departments, setDepartments] = useState<Department[]>(
     isSupabaseConfigured ? [] : DEMO_DEPARTMENTS
@@ -233,12 +236,13 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   // Fetch all portfolio entities concurrently from Supabase when authenticated, or clear state on sign-out
-  const refreshAll = useCallback(async () => {
+  // `silent` background refreshes (realtime events) skip the loading spinner and error toasts
+  const fetchCore = useCallback(async (silent: boolean) => {
     if (!isSupabaseConfigured || !supabase) {
       setLoading(false);
       return;
     }
-    if (!session) {
+    if (!userId) {
       setDepartments([]);
       setCategories([]);
       setProfiles([]);
@@ -256,7 +260,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
 
-    setLoading(true);
+    if (!silent) setLoading(true);
     const [
       deptRes,
       catRes,
@@ -324,11 +328,15 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       actionRes.error;
 
     if (firstError) {
-      pushToast({
-        type: 'error',
-        title: 'Failed to load portfolio data',
-        message: firstError.message,
-      });
+      if (silent) {
+        console.error('[Portfolio] Background refresh failed:', firstError.message);
+      } else {
+        pushToast({
+          type: 'error',
+          title: 'Failed to load portfolio data',
+          message: firstError.message,
+        });
+      }
     } else {
       setDepartments((deptRes.data ?? []) as Department[]);
       setCategories((catRes.data ?? []) as CategoryItem[]);
@@ -353,70 +361,83 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     }
     setLoading(false);
-  }, [pushToast, session]);
+  }, [pushToast, userId]);
 
-  // Trigger initial data load whenever the auth session changes
+  // Crash-safe wrapper guaranteeing the loading flag always resets, even on network exceptions
+  const fetchAll = useCallback(
+    async (silent: boolean) => {
+      try {
+        await fetchCore(silent);
+      } catch (err) {
+        console.error('[Portfolio] Data load failed:', err);
+        if (!silent) {
+          pushToast({
+            type: 'error',
+            title: 'Failed to load portfolio data',
+            message: err instanceof Error ? err.message : 'Network error. Please retry.',
+          });
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [fetchCore, pushToast]
+  );
+
+  // Manual refresh used by the header Refresh button and post-import reloads
+  const refreshAll = useCallback(() => fetchAll(false), [fetchAll]);
+
+  // Debounce bursts of realtime events (bulk imports, multi-row edits) into one background refresh
+  const refreshTimerRef = useRef<number | null>(null);
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void fetchAll(true);
+    }, 800);
+  }, [fetchAll]);
+
+  // Trigger initial data load whenever the signed-in user changes (not on silent token refreshes)
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    void fetchAll(false);
+  }, [fetchAll]);
 
   // Subscribe to Supabase Realtime Postgres change events across all portfolio tables
   useEffect(() => {
     const client = supabase;
-    if (!isSupabaseConfigured || !client || !session) return;
+    if (!isSupabaseConfigured || !client || !userId) return;
 
-    const channel = client
-      .channel('gsl-enterprise-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () =>
-        refreshAll()
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () =>
-        refreshAll()
-      )
-      .on(
+    let channel = client.channel('gsl-enterprise-realtime');
+    [
+      'departments',
+      'categories',
+      'department_budgets',
+      'projects',
+      'project_owners',
+      'project_department_owners',
+      'risks',
+      'leadership_actions',
+      'department_operational_kpis',
+      'health_score_snapshots',
+    ].forEach((table) => {
+      channel = channel.on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'department_budgets' },
-        () => refreshAll()
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () =>
-        refreshAll()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'project_owners' },
-        () => refreshAll()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'project_department_owners' },
-        () => refreshAll()
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'risks' }, () =>
-        refreshAll()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'leadership_actions' },
-        () => refreshAll()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'department_operational_kpis' },
-        () => refreshAll()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'health_score_snapshots' },
-        () => refreshAll()
-      )
-      .subscribe((status) => {
-        setRealtimeConnected(status === 'SUBSCRIBED');
-      });
+        { event: '*', schema: 'public', table },
+        scheduleRefresh
+      );
+    });
+    channel.subscribe((status) => {
+      setRealtimeConnected(status === 'SUBSCRIBED');
+    });
 
     return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
       client.removeChannel(channel);
     };
-  }, [refreshAll, session]);
+  }, [scheduleRefresh, userId]);
 
   // Build O(1) lookup maps and readable label resolvers for UI components
   const deptMap = useMemo(

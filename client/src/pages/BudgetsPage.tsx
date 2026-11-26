@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { BudgetStatusBadge, DepartmentBadge } from '../components/ui/Badges';
+import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import { formatCurrency } from '../lib/formatters';
@@ -249,11 +250,18 @@ export const BudgetsPage: React.FC = () => {
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex items-start justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">
               Approved Budget Ceiling
             </span>
-            <Wallet className="h-4 w-4 text-gsl-700" />
+            <div className="flex items-center gap-1.5">
+              <Wallet className="h-4 w-4 text-gsl-700" />
+              <MetricInfoTooltip
+                title="Approved Budget Ceiling"
+                description="Total department spending envelope authorized by Super Admin for the visible scope."
+                formula="SUM(approved_amount) across department_budgets where status = Approved."
+              />
+            </div>
           </div>
           <p className="mt-2 text-xl font-bold text-slate-900">
             {formatCurrency(metrics.totalCeiling)}
@@ -264,11 +272,18 @@ export const BudgetsPage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex items-start justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">
               Allocated to Projects
             </span>
-            <Coins className="h-4 w-4 text-blue-600" />
+            <div className="flex items-center gap-1.5">
+              <Coins className="h-4 w-4 text-blue-600" />
+              <MetricInfoTooltip
+                title="Allocated to Projects"
+                description="Combined project-level approved budgets across initiatives in the active department scope."
+                formula="SUM(approved_budget) across scoped projects."
+              />
+            </div>
           </div>
           <p className="mt-2 text-xl font-bold text-slate-900">
             {formatCurrency(metrics.totalAllocated)}
@@ -279,9 +294,16 @@ export const BudgetsPage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <span className="text-xs font-medium text-slate-500">
-            Actual Spend to Date
-          </span>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Actual Spend to Date
+            </span>
+            <MetricInfoTooltip
+              title="Actual Spend to Date"
+              description="Cumulative expenditure recorded across scoped projects alongside overall allocation burn rate."
+              formula="SUM(actual_spend) across scoped projects; percentage = (Actual Spend ÷ Allocated) × 100%."
+            />
+          </div>
           <p className="mt-2 text-xl font-bold text-slate-900">
             {formatCurrency(metrics.totalSpend)}
           </p>
@@ -293,9 +315,16 @@ export const BudgetsPage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <span className="text-xs font-medium text-slate-500">
-            Unallocated Ceiling Reserve
-          </span>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Unallocated Ceiling Reserve
+            </span>
+            <MetricInfoTooltip
+              title="Unallocated Ceiling Reserve"
+              description="Remaining departmental budget headroom not yet committed to individual projects. Negative values indicate over-allocation."
+              formula="Approved Budget Ceiling − Allocated to Projects."
+            />
+          </div>
           <p
             className={`mt-2 text-xl font-bold ${
               metrics.unallocatedReserve < 0 ? 'text-red-600' : 'text-emerald-700'

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '../../lib/formatters';
 import { KpiMetricKey, PortfolioKpis } from '../../types/portfolio';
+import { MetricInfoTooltip } from '../ui/MetricInfoTooltip';
 
 // Aggregated KPI figures and drill-down click handler passed from ExecutiveDashboardPage
 interface KpiGridProps {
@@ -76,12 +77,14 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
     },
   ];
 
-  // Helper rendering a single clickable KPI tile with hover elevation and drill-down cue
+  // Helper rendering a single clickable KPI tile with hover elevation, drill-down cue, and top-right info button
   const renderStandardCard = (card: {
     key: KpiMetricKey;
     label: string;
     value: string;
     subtext: string;
+    infoDescription: string;
+    infoFormula: string;
     icon: React.ComponentType<{ className?: string }>;
     accent: string;
     spanClass?: string;
@@ -100,9 +103,16 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
           <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 group-hover:text-gsl-700">
             {card.label}
           </span>
-          <span className={`rounded-xl border p-2 ${card.accent}`}>
-            <Icon className="h-4 w-4" />
-          </span>
+          <div className="flex items-start gap-1.5">
+            <span className={`rounded-xl border p-2 ${card.accent}`}>
+              <Icon className="h-4 w-4" />
+            </span>
+            <MetricInfoTooltip
+              title={card.label}
+              description={card.infoDescription}
+              formula={card.infoFormula}
+            />
+          </div>
         </div>
         <div className="mt-3 w-full">
           <p className="text-2xl font-bold tracking-tight text-slate-900">
@@ -129,6 +139,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Total Projects',
         value: String(kpis.totalProjects),
         subtext: 'Initiatives in active scope',
+        infoDescription:
+          'Total number of initiatives currently visible under your role, department, and campus filters.',
+        infoFormula: 'Count of scoped rows in projects. Click card to inspect or export the full list.',
         icon: FolderCheck,
         accent: 'bg-gsl-50 text-gsl-700 border-gsl-200',
       })}
@@ -155,9 +168,16 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
               Click any status pill below to drill into those projects
             </p>
           </div>
-          <span className="rounded-xl border border-gsl-200 bg-gsl-50 p-2 text-gsl-700">
-            <Layers className="h-4 w-4" />
-          </span>
+          <div className="flex items-start gap-1.5">
+            <span className="rounded-xl border border-gsl-200 bg-gsl-50 p-2 text-gsl-700">
+              <Layers className="h-4 w-4" />
+            </span>
+            <MetricInfoTooltip
+              title="Project Status Breakdown"
+              description="Groups active initiatives into four executive health buckets: Completed, On Track, Attention Needed, and Critical / At Risk."
+              formula="Counts scoped projects by rag_status (and marks 100% or Schedule = Completed under Completed). Click any pill to filter the drill-down modal."
+            />
+          </div>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -191,6 +211,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Avg % Complete',
         value: `${kpis.avgPercentComplete}%`,
         subtext: 'Portfolio delivery average',
+        infoDescription:
+          'Mean completion progress across all initiatives in the current scope.',
+        infoFormula: 'ROUND(SUM(percent_complete) ÷ Total Projects).',
         icon: Activity,
         accent: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       })}
@@ -201,6 +224,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Dept Budget Ceiling',
         value: formatCurrency(kpis.departmentBudgetCeiling, true),
         subtext: 'Super Admin approved ceiling',
+        infoDescription:
+          'Total upper spending limit formally approved for departments in scope.',
+        infoFormula: 'SUM(approved_amount) across department_budgets where status = Approved.',
         icon: Landmark,
         accent: 'bg-gsl-50 text-gsl-700 border-gsl-200',
       })}
@@ -210,6 +236,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Projects Allocated',
         value: formatCurrency(kpis.allocatedBudget, true),
         subtext: formatCurrency(kpis.allocatedBudget),
+        infoDescription:
+          'Total Naira budget committed directly to projects in the active view.',
+        infoFormula: 'SUM(approved_budget) across scoped projects. Compare against Dept Budget Ceiling for unallocated reserve.',
         icon: Wallet,
         accent: 'bg-slate-100 text-slate-700 border-slate-200',
       })}
@@ -219,6 +248,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Actual Spend',
         value: formatCurrency(kpis.totalActualSpend, true),
         subtext: `${utilization}% of allocated budget`,
+        infoDescription:
+          'Cumulative Naira expenditure recorded across initiatives to date.',
+        infoFormula: 'SUM(actual_spend) across scoped projects; subtext shows (Actual Spend ÷ Projects Allocated) × 100%.',
         icon: Banknote,
         accent: 'bg-slate-100 text-slate-700 border-slate-200',
       })}
@@ -229,6 +261,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         value: formatCurrency(kpis.remainingBudget, true),
         subtext:
           kpis.remainingBudget < 0 ? 'Over budget variance' : 'Unspent project allocation',
+        infoDescription:
+          'Unspent project funds left before hitting allocated project budgets. Turns red if negative.',
+        infoFormula: 'Projects Allocated − Actual Spend across scoped projects.',
         icon: PiggyBank,
         accent:
           kpis.remainingBudget < 0
@@ -242,6 +277,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Behind Schedule',
         value: String(kpis.behindScheduleProjects),
         subtext: 'Delayed vs. target schedule',
+        infoDescription:
+          'Active initiatives whose schedule is flagged behind or whose target end date has already passed.',
+        infoFormula: 'Count of non-completed projects where schedule_status = Behind Schedule OR target_end_date < today.',
         icon: CalendarClock,
         accent:
           kpis.behindScheduleProjects > 0
@@ -254,6 +292,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Open Risks',
         value: String(kpis.openRisks),
         subtext: `${kpis.openHighCriticalRisks} Critical / High severity`,
+        infoDescription:
+          'Unclosed threats logged against scoped projects, highlighting how many are Critical or High impact.',
+        infoFormula: 'Count of risks where status ≠ Closed across scoped projects.',
         icon: ShieldAlert,
         accent:
           kpis.openHighCriticalRisks > 0
@@ -266,6 +307,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         label: 'Open Leadership Actions',
         value: String(kpis.openLeadershipActions),
         subtext: `${kpis.overdueLeadershipActions} overdue decisions`,
+        infoDescription:
+          'Executive decisions, sign-offs, or escalations awaiting action, with past-due items counted separately.',
+        infoFormula: 'Count of leadership_actions where status ≠ Closed; overdue includes Overdue or due_date < today.',
         icon: ClipboardList,
         accent:
           kpis.overdueLeadershipActions > 0

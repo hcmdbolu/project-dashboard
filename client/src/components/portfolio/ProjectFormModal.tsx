@@ -39,6 +39,7 @@ interface ProjectFormModalProps {
   lockedDepartmentId: string | null;
   canAddCategory: boolean;
   canManageOwnership?: boolean;
+  canConfigureOutcomes?: boolean;
   onCreateCategory: (
     name: string,
     departmentId: string | null
@@ -59,6 +60,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   lockedDepartmentId,
   canAddCategory,
   canManageOwnership = true,
+  canConfigureOutcomes = false,
   onCreateCategory,
   onClose,
   onSubmit,
@@ -88,7 +90,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     next_milestone: '',
     milestone_due_date: new Date().toISOString().slice(0, 10),
     target_end_date: new Date().toISOString().slice(0, 10),
-    pillar_id: strategicPillars[0]?.id ?? null,
+    pillar_id: canConfigureOutcomes ? strategicPillars[0]?.id ?? null : null,
     target_kpi_name: '',
     baseline_value: 0,
     target_value: 100,
@@ -147,7 +149,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         milestone_due_date:
           initialProject.milestone_due_date || initialProject.target_end_date,
         target_end_date: initialProject.target_end_date,
-        pillar_id: initialProject.pillar_id ?? strategicPillars[0]?.id ?? null,
+        pillar_id: initialProject.pillar_id ?? null,
         target_kpi_name: initialProject.target_kpi_name ?? '',
         baseline_value: Number(initialProject.baseline_value ?? 0),
         target_value: Number(initialProject.target_value ?? 100),
@@ -959,142 +961,146 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 pt-2 sm:grid-cols-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Start Date
-                </label>
-                <input
-                  type="date"
-                  value={form.start_date || ''}
-                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                />
-              </div>
+            {canConfigureOutcomes && (
+              <>
+                <div className="grid grid-cols-1 gap-3.5 pt-2 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Start Date
+                    </label>
+                    <input
+                      type="date"
+                      value={form.start_date || ''}
+                      onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Strategic Pillar
-                </label>
-                <select
-                  value={form.pillar_id ?? ''}
-                  onChange={(e) =>
-                    setForm({ ...form, pillar_id: e.target.value || null })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                >
-                  <option value="">Unaligned</option>
-                  {strategicPillars.map((pil) => (
-                    <option key={pil.id} value={pil.id}>
-                      {pil.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Strategic Pillar
+                    </label>
+                    <select
+                      value={form.pillar_id ?? ''}
+                      onChange={(e) =>
+                        setForm({ ...form, pillar_id: e.target.value || null })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    >
+                      <option value="">Unaligned</option>
+                      {strategicPillars.map((pil) => (
+                        <option key={pil.id} value={pil.id}>
+                          {pil.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Benefit Realization
-                </label>
-                <select
-                  value={form.benefit_realization_status ?? 'Pending'}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      benefit_realization_status: e.target.value as BenefitRealizationStatus,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                >
-                  {BENEFIT_REALIZATION_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Benefit Realization
+                    </label>
+                    <select
+                      value={form.benefit_realization_status ?? 'Pending'}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          benefit_realization_status: e.target.value as BenefitRealizationStatus,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    >
+                      {BENEFIT_REALIZATION_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-              <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Target Outcome KPI Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Wi-Fi Exam Uptime %"
-                  value={form.target_kpi_name ?? ''}
-                  onChange={(e) =>
-                    setForm({ ...form, target_kpi_name: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Baseline
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={form.baseline_value ?? 0}
-                  onChange={(e) =>
-                    setForm({ ...form, baseline_value: Number(e.target.value) })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Target
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={form.target_value ?? 100}
-                  onChange={(e) =>
-                    setForm({ ...form, target_value: Number(e.target.value) })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Actual Outcome
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={form.actual_outcome_value ?? 0}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      actual_outcome_value: Number(e.target.value),
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-                />
-              </div>
-            </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div className="col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Target Outcome KPI Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Wi-Fi Exam Uptime %"
+                      value={form.target_kpi_name ?? ''}
+                      onChange={(e) =>
+                        setForm({ ...form, target_kpi_name: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Baseline
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={form.baseline_value ?? 0}
+                      onChange={(e) =>
+                        setForm({ ...form, baseline_value: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Target
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={form.target_value ?? 100}
+                      onChange={(e) =>
+                        setForm({ ...form, target_value: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Actual Outcome
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={form.actual_outcome_value ?? 0}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          actual_outcome_value: Number(e.target.value),
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
 
-            <div className="max-w-xs">
-              <label className="block text-xs font-semibold text-slate-700">
-                Verified Savings Realized (₦ exact)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="any"
-                value={form.verified_savings_ngn ?? 0}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    verified_savings_ngn: Number(e.target.value),
-                  })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
-              />
-            </div>
+                <div className="max-w-xs">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Verified Savings Realized (₦ exact)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={form.verified_savings_ngn ?? 0}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        verified_savings_ngn: Number(e.target.value),
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                  />
+                </div>
+              </>
+            )}
           </section>
 
           <div className="flex justify-end gap-2.5 border-t border-slate-200 pt-4">

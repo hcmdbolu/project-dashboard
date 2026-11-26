@@ -4,7 +4,42 @@ import { Activity, ArrowDownRight, ArrowUpRight, Camera, Gauge } from 'lucide-re
 import { Link } from 'react-router-dom';
 // Helper returning color-coded pill, dot, bar, and text classes for health bands
 import { getHealthBandStyle } from '../../lib/executiveMetrics';
-import { EnterpriseHealthScore } from '../../types/portfolio';
+import { EnterpriseHealthScore, PillarBreakdown } from '../../types/portfolio';
+import { MetricInfoTooltip } from '../ui/MetricInfoTooltip';
+
+// Explanatory copy shown when hovering each outcome pillar's top-right info button
+const PILLAR_INFO: Record<PillarBreakdown['key'], { description: string; formula: string }> = {
+  strategic: {
+    description:
+      'Measures institutional goal attainment and whether completed initiatives actually delivered verified outcomes.',
+    formula:
+      '(Strategic Outcome Attainment weighted by strategic_importance × 70%) + (Post-Completion Benefit Verification Rate × 30%).',
+  },
+  delivery: {
+    description:
+      'Replaces raw % complete with schedule discipline, timeline velocity, and recent milestone reliability.',
+    formula:
+      '(Schedule Adherence Rate × 45%) + (Actual vs. Expected Elapsed Progress Velocity × 35%) + (30-Day Milestone Hit Rate × 20%).',
+  },
+  budget: {
+    description:
+      'Tracks adherence to approved department budget ceilings, spend-vs-progress discipline, and verified cost savings.',
+    formula:
+      '(Ceiling Compliance × 40%) + (Spend-to-Progress Burn Efficiency × 40%) + (Verified Savings Rate × 20%).',
+  },
+  risk: {
+    description:
+      'Reflects unmitigated portfolio threat exposure and whether Critical/High risks have valid mitigation plans.',
+    formula:
+      'Starts at 100 and deducts points for unmitigated/overdue Critical (−12) and High (−6) risks, plus a bonus above 85% coverage.',
+  },
+  operational: {
+    description:
+      'Blends monthly run-the-school department SLA KPIs with leadership decision turnaround and charter accountability.',
+    formula:
+      '(Department Operational KPI Index × 55%) + (Leadership Action SLA Compliance × 30%) + (Accountability Hygiene × 15%).',
+  },
+};
 
 // Props accepted by the top-of-dashboard Enterprise Health Score hero banner
 interface EnterpriseHealthHeroProps {
@@ -108,6 +143,11 @@ export const EnterpriseHealthHero: React.FC<EnterpriseHealthHeroProps> = ({
               Save Snapshot
             </button>
           )}
+          <MetricInfoTooltip
+            title="Enterprise Health Score"
+            description="Single 0–100% executive verdict summarizing organizational performance across 5 outcome pillars."
+            formula="(Strategic × 0.25) + (Delivery × 0.25) + (Budget × 0.20) + (Risk × 0.15) + (Operational × 0.15). On Track >= 80%, Attention Needed 60–79%, Critical < 60%."
+          />
         </div>
       </div>
 
@@ -122,18 +162,26 @@ export const EnterpriseHealthHero: React.FC<EnterpriseHealthHeroProps> = ({
               ? 'Attention Needed'
               : 'Critical / Intervention Required'
           );
+          const pillarHelp = PILLAR_INFO[pillar.key];
           return (
             <div
               key={pillar.key}
               className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-start justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700">
                   {pillar.label}
                 </span>
-                <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">
-                  {pillar.weightLabel}
-                </span>
+                <div className="flex items-center gap-1">
+                  <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">
+                    {pillar.weightLabel}
+                  </span>
+                  <MetricInfoTooltip
+                    title={`${pillar.label} (${pillar.weightLabel})`}
+                    description={pillarHelp.description}
+                    formula={pillarHelp.formula}
+                  />
+                </div>
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className={`text-xl font-extrabold ${pStyle.text}`}>

@@ -1,5 +1,12 @@
 // React authentication context providing Supabase session state, Demo Mode switching, and RBAC permission helpers
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Session } from '@supabase/supabase-js';
 import { DEMO_USERS } from '../data/demoData';
 import { isProjectAssignedToOwner } from '../lib/formatters';
@@ -55,18 +62,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isSupabaseConfigured ? null : DEMO_PROFILE_BY_ROLE['Super Admin']
   );
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  // Track the signed-in user ID so token refreshes / tab refocus never trigger a full-screen reload
+  const currentUserIdRef = useRef<string | null>(null);
+  // Mirror latest profile so a transient network failure never downgrades an already-loaded role
+  const profileRef = useRef<Profile | null>(profile);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
-  // Query public.profiles for the signed-in auth.users UUID; fall back safely to read-only Executive if missing
+  // Query public.profiles for the signed-in auth.users UUID (one retry); keep prior role on transient failures
   const loadProfile = useCallback(async (userId: string, fallbackEmail = '') => {
-    if (!supabase) return;
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, email, role, department_id, campus, created_at, updated_at')
-      .eq('id', userId)
-      .maybeSingle();
+    const client = supabase;
+    if (!client) return;
+    const fetchProfile = () =>
+      client
+        .from('profiles')
+        .select('id, full_name, email, role, department_id, campus, created_at, updated_at')
+        .eq('id', userId)
+        .maybeSingle();
+
+    let { data, error } = await fetchProfile();
+    if (error) {
+      // Retry once after a short delay to absorb transient network or cold-start errors
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
+      ({ data, error } = await fetchProfile());
+    }
 
     if (error) {
       console.error('[Auth] Failed to query public.profiles:', error.message);
+      // Preserve the previously verified profile instead of silently downgrading to read-only Executive
+      if (profileRef.current?.id === userId) return;
     } else if (!data) {
       console.warn(
         `[Auth] No row found in public.profiles for user ${userId} (${fallbackEmail}). Run the Super Admin upsert SQL in DEPLOYMENT_GUIDE.md.`
@@ -99,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
       if (data.session?.user) {
+        currentUserIdRef.current = data.session.user.id;
         await loadProfile(data.session.user.id, data.session.user.email ?? '');
       }
       if (!mounted) return;
@@ -108,15 +134,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
-      if (newSession?.user) {
-        setLoading(true);
-        await loadProfile(newSession.user.id, newSession.user.email ?? '');
-      } else {
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      const nextUserId = newSession?.user?.id ?? null;
+
+      // Signed out: clear identity immediately
+      if (!nextUserId) {
+        currentUserIdRef.current = null;
         setProfile(null);
+        setSession(null);
+        setLoading(false);
+        return;
       }
-      setSession(newSession);
-      setLoading(false);
+
+      // Same user (token refresh, tab refocus, initial-session echo): swap the session silently
+      if (nextUserId === currentUserIdRef.current) {
+        setSession(newSession);
+        return;
+      }
+
+      // Different user signed in: load their profile (deferred to avoid supabase-js auth callback deadlocks)
+      currentUserIdRef.current = nextUserId;
+      setLoading(true);
+      window.setTimeout(async () => {
+        await loadProfile(nextUserId, newSession?.user?.email ?? '');
+        if (!mounted) return;
+        setSession(newSession);
+        setLoading(false);
+      }, 0);
     });
 
     // Clean up listener and cancel pending hydration updates on unmount
@@ -158,6 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     await supabase.auth.signOut();
+    currentUserIdRef.current = null;
     setSession(null);
     setProfile(null);
   }, []);

@@ -74,6 +74,57 @@ function escapeCsv(value: unknown): string {
   return str;
 }
 
+// Fetch projects visible to the authenticated user (matching Supabase RLS across co-owners & department owners)
+async function fetchScopedProjects(
+  user: NonNullable<Express.Request['user']>,
+  orderByPriority = false
+): Promise<Array<Record<string, unknown>>> {
+  const supabase = getSupabaseAdmin();
+  let query = supabase.from('projects').select('*');
+  if (orderByPriority) {
+    query = query.order('priority_score', { ascending: false });
+  }
+
+  if (user.role === 'Super Admin' || user.role === 'Executive') {
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data ?? []) as Array<Record<string, unknown>>;
+  }
+
+  // Load multi-owner and department-owner junction rows for the caller in parallel
+  const [projRes, coOwnerRes, deptOwnerRes] = await Promise.all([
+    query,
+    supabase.from('project_owners').select('project_id').eq('user_id', user.id),
+    user.departmentId
+      ? supabase
+          .from('project_department_owners')
+          .select('project_id')
+          .eq('department_id', user.departmentId)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (projRes.error) throw projRes.error;
+  if (coOwnerRes.error) throw coOwnerRes.error;
+  if (deptOwnerRes.error) throw deptOwnerRes.error;
+
+  const coOwnedIds = new Set((coOwnerRes.data ?? []).map((r) => r.project_id));
+  const deptSharedIds = new Set((deptOwnerRes.data ?? []).map((r) => r.project_id));
+
+  return ((projRes.data ?? []) as Array<Record<string, unknown>>).filter((p) => {
+    const pid = String(p.id);
+    if (user.role === 'Department Admin' || user.role === 'Project Manager') {
+      return (
+        (user.departmentId && p.department_id === user.departmentId) ||
+        p.owner_id === user.id ||
+        coOwnedIds.has(pid) ||
+        deptSharedIds.has(pid)
+      );
+    }
+    // Project Owner: directly assigned co-owner or shared with their department
+    return p.owner_id === user.id || coOwnedIds.has(pid) || deptSharedIds.has(pid);
+  });
+}
+
 // Require valid Supabase JWT across all portfolio endpoints
 router.use(authenticate);
 
@@ -81,63 +132,20 @@ router.use(authenticate);
 router.get('/summary', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
-    let projectsQuery = supabase.from('projects').select('*');
-    if (req.user?.role === 'Department Admin' || req.user?.role === 'Project Manager') {
-      // Fail closed with empty summary if department-scoped user has no department_id
-      if (!req.user.departmentId) {
-        res.json({
-          totalProjects: 0,
-          completedProjects: 0,
-          onTrackProjects: 0,
-          attentionProjects: 0,
-          criticalProjects: 0,
-          behindScheduleProjects: 0,
-          avgPercentComplete: 0,
-          totalApprovedBudget: 0,
-          totalActualSpend: 0,
-          remainingBudget: 0,
-          openRisks: 0,
-          openLeadershipActions: 0,
-        });
-        return;
-      }
-      projectsQuery = projectsQuery.eq('department_id', req.user.departmentId);
-    } else if (req.user?.role === 'Project Owner') {
-      // Project Owner sees only assigned projects inside their department
-      if (!req.user.departmentId) {
-        res.json({
-          totalProjects: 0,
-          completedProjects: 0,
-          onTrackProjects: 0,
-          attentionProjects: 0,
-          criticalProjects: 0,
-          behindScheduleProjects: 0,
-          avgPercentComplete: 0,
-          totalApprovedBudget: 0,
-          totalActualSpend: 0,
-          remainingBudget: 0,
-          openRisks: 0,
-          openLeadershipActions: 0,
-        });
-        return;
-      }
-      projectsQuery = projectsQuery
-        .eq('department_id', req.user.departmentId)
-        .eq('owner_id', req.user.id);
-    }
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(
+      new Date()
+    );
 
-    const [projectsRes, risksRes, actionsRes] = await Promise.all([
-      projectsQuery,
-      supabase.from('risks').select('*'),
-      supabase.from('leadership_actions').select('*'),
+    const [projects, risksRes, actionsRes] = await Promise.all([
+      fetchScopedProjects(req.user!),
+      supabase.from('risks').select('id, project_id, status'),
+      supabase.from('leadership_actions').select('id, project_id, status'),
     ]);
 
-    if (projectsRes.error) throw projectsRes.error;
     if (risksRes.error) throw risksRes.error;
     if (actionsRes.error) throw actionsRes.error;
 
-    const projects = projectsRes.data ?? [];
-    const projectIds = new Set(projects.map((p) => p.id));
+    const projectIds = new Set(projects.map((p) => String(p.id)));
     // Scope child risks & actions strictly to visible projects
     const risks = (risksRes.data ?? []).filter((r) => projectIds.has(r.project_id));
     const actions = (actionsRes.data ?? []).filter((a) => projectIds.has(a.project_id));
@@ -147,7 +155,7 @@ router.get('/summary', async (req, res, next) => {
       (p) =>
         p.rag_status === 'Blue' ||
         p.schedule_status === 'Completed' ||
-        Number(p.percent_complete) === 100
+        Number(p.percent_complete) >= 100
     ).length;
 
     const avgPercentComplete =
@@ -173,9 +181,13 @@ router.get('/summary', async (req, res, next) => {
       onTrackProjects: projects.filter((p) => p.rag_status === 'Green').length,
       attentionProjects: projects.filter((p) => p.rag_status === 'Amber').length,
       criticalProjects: projects.filter((p) => p.rag_status === 'Red').length,
-      behindScheduleProjects: projects.filter(
-        (p) => p.schedule_status === 'Behind Schedule'
-      ).length,
+      behindScheduleProjects: projects.filter((p) => {
+        if (p.rag_status === 'Blue' || p.schedule_status === 'Completed') return false;
+        return (
+          p.schedule_status === 'Behind Schedule' ||
+          (Boolean(p.target_end_date) && String(p.target_end_date) < today)
+        );
+      }).length,
       avgPercentComplete,
       totalApprovedBudget,
       totalActualSpend,
@@ -191,34 +203,7 @@ router.get('/summary', async (req, res, next) => {
 // GET /api/portfolio/export — streams downloadable CSV ranked by priority_score DESC
 router.get('/export', async (req, res, next) => {
   try {
-    const supabase = getSupabaseAdmin();
-    let query = supabase
-      .from('projects')
-      .select('*')
-      .order('priority_score', { ascending: false });
-
-    let data: Array<Record<string, unknown>> = [];
-    const role = req.user?.role;
-    const isUnassignedScoped =
-      (role === 'Department Admin' ||
-        role === 'Project Manager' ||
-        role === 'Project Owner') &&
-      !req.user?.departmentId;
-
-    // Only execute query if caller is org-wide or has a valid department assignment
-    if (!isUnassignedScoped) {
-      if (role === 'Department Admin' || role === 'Project Manager') {
-        query = query.eq('department_id', req.user!.departmentId!);
-      } else if (role === 'Project Owner') {
-        query = query
-          .eq('department_id', req.user!.departmentId!)
-          .eq('owner_id', req.user!.id);
-      }
-
-      const resData = await query;
-      if (resData.error) throw resData.error;
-      data = (resData.data ?? []) as Array<Record<string, unknown>>;
-    }
+    const data = await fetchScopedProjects(req.user!, true);
 
     const headers = [
       'Project Code',

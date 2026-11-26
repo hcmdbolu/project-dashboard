@@ -17,6 +17,7 @@ import {
   SeverityBadge,
 } from '../components/ui/Badges';
 import { GslLogo } from '../components/ui/GslLogo';
+import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
@@ -35,7 +36,7 @@ import {
 import { Campus } from '../types/portfolio';
 
 export const ReportsPage: React.FC = () => {
-  const { isOrgWide } = useAuth();
+  const { isOrgWide, isSuperAdmin } = useAuth();
   const {
     departments,
     budgets,
@@ -324,85 +325,124 @@ export const ReportsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 1-Page COO Executive Outcome Brief */}
-        <div className="rounded-xl border border-gsl-200 bg-gsl-50/40 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gsl-700">
-                COO Executive Outcome Brief
-              </p>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                <span className="text-2xl font-extrabold text-slate-900">
-                  {reportHealth.overallScore}%
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                    getHealthBandStyle(reportHealth.status).pill
-                  }`}
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      getHealthBandStyle(reportHealth.status).dot
-                    }`}
-                  />
-                  {reportHealth.status}
-                </span>
-                {reportHealth.trendDelta !== null && (
-                  <span className="text-xs font-semibold text-slate-600">
-                    ({reportHealth.trendDelta >= 0 ? '+' : ''}
-                    {reportHealth.trendDelta}% vs prior snapshot)
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="text-right text-xs">
-              <p className="text-slate-500">Capital Blocked by Decisions / Critical Risks</p>
-              <p className="text-base font-bold text-amber-800">
-                {formatCurrency(reportFocus.blockedCapitalNgn)} ({reportFocus.blockedProjectCount}{' '}
-                project{reportFocus.blockedProjectCount === 1 ? '' : 's'})
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-            {reportHealth.pillars.map((pillar) => (
-              <div
-                key={pillar.key}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2"
-              >
-                <p className="text-[10px] font-semibold uppercase text-slate-500">
-                  {pillar.label} ({pillar.weightLabel})
+        {/* 1-Page COO Executive Outcome Brief (Super Admin only) */}
+        {isSuperAdmin && (
+          <div className="rounded-xl border border-gsl-200 bg-gsl-50/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gsl-700">
+                  COO Executive Outcome Brief
                 </p>
-                <p className="mt-0.5 text-sm font-bold text-slate-900">{pillar.score}%</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="text-2xl font-extrabold text-slate-900">
+                    {reportHealth.overallScore}%
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                      getHealthBandStyle(reportHealth.status).pill
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        getHealthBandStyle(reportHealth.status).dot
+                      }`}
+                    />
+                    {reportHealth.status}
+                  </span>
+                  {reportHealth.trendDelta !== null && (
+                    <span className="text-xs font-semibold text-slate-600">
+                      ({reportHealth.trendDelta >= 0 ? '+' : ''}
+                      {reportHealth.trendDelta}% vs prior snapshot)
+                    </span>
+                  )}
+                </div>
               </div>
-            ))}
+
+              <div className="flex items-start gap-2.5 text-right text-xs">
+                <div>
+                  <p className="text-slate-500">Capital Blocked by Decisions / Critical Risks</p>
+                  <p className="text-base font-bold text-amber-800">
+                    {formatCurrency(reportFocus.blockedCapitalNgn)} ({reportFocus.blockedProjectCount}{' '}
+                    project{reportFocus.blockedProjectCount === 1 ? '' : 's'})
+                  </p>
+                </div>
+                <MetricInfoTooltip
+                  title="COO Executive Outcome Brief"
+                  description="Executive health verdict and capital exposed across projects with Critical risks or overdue leadership actions."
+                  formula="Weighted 5-pillar score (25% Strategic, 25% Delivery, 20% Budget, 15% Risk, 15% Operational) alongside summed budget of blocked initiatives."
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+              {reportHealth.pillars.map((pillar) => (
+                <div
+                  key={pillar.key}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+                >
+                  <div className="flex items-start justify-between gap-1.5">
+                    <p className="text-[10px] font-semibold uppercase text-slate-500">
+                      {pillar.label} ({pillar.weightLabel})
+                    </p>
+                    <MetricInfoTooltip
+                      title={`${pillar.label} (${pillar.weightLabel})`}
+                      description={pillar.detail}
+                      formula={`Contributes ${pillar.weightLabel} to the composite Enterprise Health Score.`}
+                    />
+                  </div>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">{pillar.score}%</p>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Summary Numbers */}
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
           {[
-            { label: 'Total Projects', value: String(scopedKpis.totalProjects) },
-            { label: 'Avg Completion', value: `${scopedKpis.avgPercentComplete}%` },
+            {
+              label: 'Total Projects',
+              value: String(scopedKpis.totalProjects),
+              description: 'Total initiatives included in this filtered board report.',
+              formula: 'Count of scoped projects matching active department and campus filters.',
+            },
+            {
+              label: 'Avg Completion',
+              value: `${scopedKpis.avgPercentComplete}%`,
+              description: 'Average physical completion percentage across reported projects.',
+              formula: 'ROUND(SUM(percent_complete) ÷ Total Projects).',
+            },
             {
               label: 'Approved Ceiling',
               value: formatCurrency(scopedKpis.departmentBudgetCeiling, true),
+              description: 'Authorized department budget ceiling for this report scope.',
+              formula: 'SUM(approved_amount) across Approved department_budgets.',
             },
             {
               label: 'Allocated Budget',
               value: formatCurrency(scopedKpis.allocatedBudget, true),
+              description: 'Sum of budgets allocated to individual projects in the report.',
+              formula: 'SUM(approved_budget) across scoped projects.',
             },
             {
               label: 'Actual Spend',
               value: formatCurrency(scopedKpis.totalActualSpend, true),
+              description: 'Total actual expenditure spent across reported projects to date.',
+              formula: 'SUM(actual_spend) across scoped projects.',
             },
           ].map((stat) => (
             <div
               key={stat.label}
               className="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
             >
-              <p className="text-[11px] font-medium text-slate-500">{stat.label}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[11px] font-medium text-slate-500">{stat.label}</p>
+                <MetricInfoTooltip
+                  title={stat.label}
+                  description={stat.description}
+                  formula={stat.formula}
+                />
+              </div>
               <p className="mt-1 text-lg font-bold text-slate-900">{stat.value}</p>
             </div>
           ))}

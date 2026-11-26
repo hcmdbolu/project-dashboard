@@ -579,7 +579,7 @@ export const RisksAndActionsPage: React.FC = () => {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className={isSuperAdmin ? 'grid grid-cols-2 gap-3' : ''}>
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
                   Mitigation Plan
@@ -593,27 +593,29 @@ export const RisksAndActionsPage: React.FC = () => {
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Root-Cause Category
-                </label>
-                <select
-                  value={newRisk.blocker_category ?? 'Technical / Scope'}
-                  onChange={(e) =>
-                    setNewRisk({
-                      ...newRisk,
-                      blocker_category: e.target.value as BlockerCategory,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                >
-                  {BLOCKER_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {isSuperAdmin && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Root-Cause Category
+                  </label>
+                  <select
+                    value={newRisk.blocker_category ?? 'Technical / Scope'}
+                    onChange={(e) =>
+                      setNewRisk({
+                        ...newRisk,
+                        blocker_category: e.target.value as BlockerCategory,
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    {BLOCKER_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -710,7 +712,7 @@ export const RisksAndActionsPage: React.FC = () => {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className={isSuperAdmin ? 'grid grid-cols-2 gap-3' : ''}>
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
                   Required By / Escalation Body
@@ -724,27 +726,29 @@ export const RisksAndActionsPage: React.FC = () => {
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Root-Cause Category
-                </label>
-                <select
-                  value={newAction.blocker_category ?? 'Leadership Decision'}
-                  onChange={(e) =>
-                    setNewAction({
-                      ...newAction,
-                      blocker_category: e.target.value as BlockerCategory,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                >
-                  {BLOCKER_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {isSuperAdmin && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Root-Cause Category
+                  </label>
+                  <select
+                    value={newAction.blocker_category ?? 'Leadership Decision'}
+                    onChange={(e) =>
+                      setNewAction({
+                        ...newAction,
+                        blocker_category: e.target.value as BlockerCategory,
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    {BLOCKER_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">

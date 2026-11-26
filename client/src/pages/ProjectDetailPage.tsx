@@ -354,25 +354,30 @@ export const ProjectDetailPage: React.FC = () => {
               <p className="mt-1 text-slate-600">
                 {project.savings_efficiency || 'Not documented'}
               </p>
-              <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
-                <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-gsl-800 ring-1 ring-slate-200">
-                  Pillar: {project.pillar_name || 'Unaligned'}
-                </span>
-                <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-slate-200">
-                  Realization: {project.benefit_realization_status || 'Pending'}
-                </span>
-                {Number(project.verified_savings_ngn || 0) > 0 && (
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                    Verified Savings: {formatCurrency(Number(project.verified_savings_ngn))}
-                  </span>
-                )}
-              </div>
-              {project.target_kpi_name && (
-                <p className="mt-1.5 text-[11px] text-slate-600">
-                  Outcome KPI: <strong>{project.target_kpi_name}</strong> (Baseline:{' '}
-                  {project.baseline_value ?? 0} → Target: {project.target_value ?? 100} • Actual:{' '}
-                  {project.actual_outcome_value ?? 0})
-                </p>
+              {/* Super Admin-only Strategic Pillar & Benefit Realization outcome badges */}
+              {isSuperAdmin && (
+                <>
+                  <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                    <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-gsl-800 ring-1 ring-slate-200">
+                      Pillar: {project.pillar_name || 'Unaligned'}
+                    </span>
+                    <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-slate-200">
+                      Realization: {project.benefit_realization_status || 'Pending'}
+                    </span>
+                    {Number(project.verified_savings_ngn || 0) > 0 && (
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                        Verified Savings: {formatCurrency(Number(project.verified_savings_ngn))}
+                      </span>
+                    )}
+                  </div>
+                  {project.target_kpi_name && (
+                    <p className="mt-1.5 text-[11px] text-slate-600">
+                      Outcome KPI: <strong>{project.target_kpi_name}</strong> (Baseline:{' '}
+                      {project.baseline_value ?? 0} → Target: {project.target_value ?? 100} • Actual:{' '}
+                      {project.actual_outcome_value ?? 0})
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -871,6 +876,7 @@ export const ProjectDetailPage: React.FC = () => {
         lockedDepartmentId={isSuperAdmin ? null : departmentId}
         canAddCategory={canCreateProject}
         canManageOwnership={canManageOwnership}
+        canConfigureOutcomes={isSuperAdmin}
         onCreateCategory={createCategory}
         onClose={() => setEditOpen(false)}
         onSubmit={(payload) => updateProject(project.id, payload)}

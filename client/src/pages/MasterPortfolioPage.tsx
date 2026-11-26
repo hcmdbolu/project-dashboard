@@ -318,6 +318,7 @@ export const MasterPortfolioPage: React.FC = () => {
         lockedDepartmentId={isSuperAdmin ? null : departmentId}
         canAddCategory={canCreateProject}
         canManageOwnership={canManageOwnership}
+        canConfigureOutcomes={isSuperAdmin}
         onCreateCategory={createCategory}
         onClose={() => {
           setModalOpen(false);

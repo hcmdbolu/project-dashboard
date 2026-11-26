@@ -17,6 +17,7 @@ import {
 // Shared constants and ownership/schedule helpers
 import {
   BLOCKER_CATEGORIES,
+  getTodayIso,
   hasUnconfirmedOwnership,
   isProjectBehindSchedule,
 } from './formatters';
@@ -107,6 +108,19 @@ export function computeKpiAttainmentPct(kpi: DepartmentOperationalKpi): number {
   return actual > 0 ? Math.min(100, Math.round((target / actual) * 100)) : 100;
 }
 
+// Keeps only the most recent reading for each (department, campus, metric) so history never dilutes current performance
+export function selectLatestOperationalKpis(
+  kpis: DepartmentOperationalKpi[]
+): DepartmentOperationalKpi[] {
+  const latest = new Map<string, DepartmentOperationalKpi>();
+  kpis.forEach((k) => {
+    const key = `${k.department_id}|${k.campus}|${k.metric_name.trim().toLowerCase()}`;
+    const prev = latest.get(key);
+    if (!prev || k.period_month > prev.period_month) latest.set(key, k);
+  });
+  return Array.from(latest.values());
+}
+
 // Computes the composite Enterprise Health Score (0-100), 5 weighted pillars, and snapshot trend delta
 export function computeEnterpriseHealthScore(params: {
   projects: Project[];
@@ -126,7 +140,7 @@ export function computeEnterpriseHealthScore(params: {
     snapshots = [],
     departmentId = null,
   } = params;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayIso();
 
   // 1. Strategic Goal Achievement (25% weight)
   let strategicScore = 75;
@@ -265,10 +279,12 @@ export function computeEnterpriseHealthScore(params: {
   }
 
   // 5. Operational & Governance Performance (15% weight): Ops KPIs (55%) + Action SLA (30%) + Hygiene (15%)
+  // Use only the latest reading per tracked metric so older months never dilute current performance
+  const currentOpKpis = selectLatestOperationalKpis(operationalKpis);
   const opKpiScore =
-    operationalKpis.length > 0
-      ? operationalKpis.reduce((s, k) => s + computeKpiAttainmentPct(k), 0) /
-        operationalKpis.length
+    currentOpKpis.length > 0
+      ? currentOpKpis.reduce((s, k) => s + computeKpiAttainmentPct(k), 0) /
+        currentOpKpis.length
       : 85;
 
   const overdueActionsCount = actions.filter(
@@ -346,7 +362,7 @@ export function computeEnterpriseHealthScore(params: {
         label: 'Operational & SLA',
         weightLabel: '15%',
         score: operationalScore,
-        detail: `${operationalKpis.length} Ops KPIs • ${overdueActionsCount} overdue decisions`,
+        detail: `${currentOpKpis.length} Ops KPIs • ${overdueActionsCount} overdue decisions`,
       },
     ],
   };
@@ -371,7 +387,7 @@ export function computeDepartmentScorecard(params: {
     operationalKpis,
     snapshots = [],
   } = params;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayIso();
 
   return departments
     .map((dept) => {
@@ -462,7 +478,7 @@ export function computeLeadershipFocusQueue(params: {
   blockedProjectCount: number;
 } {
   const { projects, risks, actions } = params;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayIso();
   const projMap = new Map(projects.map((p) => [p.id, p]));
   const items: LeadershipFocusItem[] = [];
   const blockedProjectIds = new Set<string>();

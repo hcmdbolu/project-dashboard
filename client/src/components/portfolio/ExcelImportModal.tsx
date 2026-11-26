@@ -1,7 +1,6 @@
 // Modal for downloading a standard Excel template and batch-importing project spreadsheets (.xlsx/.xls/.csv)
 import React, { useState } from 'react';
 import { Download, FileSpreadsheet, Upload, X } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import {
   CAMPUSES,
   PROCUREMENT_STATUSES,
@@ -127,8 +126,9 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
 
   const validRows = parsedRows.filter((r) => r.errors.length === 0);
 
-  // Generate and download a pre-formatted sample .xlsx template matching parser columns
-  const handleDownloadTemplate = () => {
+  // Generate and download a pre-formatted sample .xlsx template matching parser columns (lazy-loads SheetJS on demand)
+  const handleDownloadTemplate = async () => {
+    const XLSX = await import('xlsx');
     const defaultDept =
       departments.find((d) => d.id === defaultDepartmentId)?.name ||
       departments[0]?.name ||
@@ -172,7 +172,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     if (!file) return;
     setFileName(file.name);
 
-    const buffer = await file.arrayBuffer();
+    const [XLSX, buffer] = await Promise.all([import('xlsx'), file.arrayBuffer()]);
     const workbook = XLSX.read(buffer, { type: 'array' });
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {

@@ -3,10 +3,12 @@ import { getSupabaseAdmin } from '../lib/supabaseAdmin.js';
 // Snapshot generator captured daily alongside overdue action sync
 import { captureAllHealthSnapshots } from '../routes/executive.js';
 
-// Marks Pending Decision / In Review leadership actions as Overdue once due_date < today
+// Marks Pending Decision / In Review leadership actions as Overdue once due_date < today (Africa/Lagos)
 export async function syncOverdueLeadershipActions(): Promise<number> {
   const supabase = getSupabaseAdmin();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(
+    new Date()
+  );
 
   const { data, error } = await supabase
     .from('leadership_actions')

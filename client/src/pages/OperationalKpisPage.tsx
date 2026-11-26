@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Activity, Edit3, Plus, Trash2, X } from 'lucide-react';
 import { CampusBadge, DepartmentBadge } from '../components/ui/Badges';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 // Shared KPI attainment formula (handles both higher-better and lower-better SLAs)
@@ -200,17 +201,31 @@ export const OperationalKpisPage: React.FC = () => {
       {/* Top 3 summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex items-start justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">Tracked SLA Metrics</span>
-            <Activity className="h-4 w-4 text-gsl-700" />
+            <div className="flex items-center gap-1.5">
+              <Activity className="h-4 w-4 text-gsl-700" />
+              <MetricInfoTooltip
+                title="Tracked SLA Metrics"
+                description="Count of monthly operational metrics currently visible under your department and campus filters."
+                formula="Count of scoped rows in department_operational_kpis."
+              />
+            </div>
           </div>
           <p className="mt-2 text-2xl font-bold text-slate-900">{filteredKpis.length}</p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <span className="text-xs font-medium text-slate-500">
-            Average Target Attainment
-          </span>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Average Target Attainment
+            </span>
+            <MetricInfoTooltip
+              title="Average Target Attainment"
+              description="Mean target achievement across all visible operational SLAs, feeding the Operational Performance pillar."
+              formula="Higher-is-better: (Actual ÷ Target) × 100%; Lower-is-better (e.g. MTTR): (Target ÷ Actual) × 100%, capped at 100%."
+            />
+          </div>
           <p
             className={`mt-2 text-2xl font-bold ${
               avgAttainment >= 90
@@ -225,7 +240,14 @@ export const OperationalKpisPage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <span className="text-xs font-medium text-slate-500">Metrics Below Target</span>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">Metrics Below Target</span>
+            <MetricInfoTooltip
+              title="Metrics Below Target"
+              description="Count of SLA metrics falling below 95% target attainment so operational gaps stand out quickly."
+              formula="Count of visible department_operational_kpis where computeKpiAttainmentPct(kpi) < 95."
+            />
+          </div>
           <p className="mt-2 text-2xl font-bold text-slate-900">
             {filteredKpis.filter((k) => computeKpiAttainmentPct(k) < 95).length}
           </p>

@@ -19,6 +19,26 @@ interface ScoreRow {
   operational_score: number;
 }
 
+// Returns today's calendar date (YYYY-MM-DD) in Africa/Lagos (WAT) so snapshots and overdue checks align with GSL local time
+function getLagosTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
+}
+
+// Keeps only the latest period_month reading per (department, campus, metric) so historical months don't dilute current score
+function selectLatestOpKpis(
+  opKpis: Array<Record<string, unknown>>
+): Array<Record<string, unknown>> {
+  const latest = new Map<string, Record<string, unknown>>();
+  for (const k of opKpis) {
+    const key = `${String(k.department_id ?? '')}|${String(k.campus ?? '')}|${String(k.metric_name ?? '').trim().toLowerCase()}`;
+    const prev = latest.get(key);
+    if (!prev || String(k.period_month ?? '') > String(prev.period_month ?? '')) {
+      latest.set(key, k);
+    }
+  }
+  return Array.from(latest.values());
+}
+
 // Clamps numeric score cleanly into [0, 100] rounded to 2 decimal places
 function clamp100(n: number): number {
   return Math.max(0, Math.min(100, Math.round(n * 100) / 100));
@@ -33,8 +53,8 @@ function computePillarScores(
   opKpis: Array<Record<string, unknown>>,
   deptId: string | null
 ): ScoreRow {
-  // Current ISO date (YYYY-MM-DD) for due-date comparisons
-  const today = new Date().toISOString().slice(0, 10);
+  // Current ISO date (YYYY-MM-DD) in Africa/Lagos for due-date comparisons
+  const today = getLagosTodayIso();
 
   // --- Pillar 1: Strategic Goal Achievement (25% weight) ---
   let strategicScore = 75;
@@ -192,10 +212,11 @@ function computePillarScores(
   }
 
   // --- Pillar 5: Operational & Governance Performance (15% weight) ---
+  const currentOpKpis = selectLatestOpKpis(opKpis);
   let opKpiScore = 85;
-  if (opKpis.length > 0) {
+  if (currentOpKpis.length > 0) {
     let sum = 0;
-    for (const k of opKpis) {
+    for (const k of currentOpKpis) {
       const target = Number(k.target_value || 0);
       const actual = Number(k.actual_value || 0);
       const higherBetter = k.higher_is_better !== false;
@@ -208,7 +229,7 @@ function computePillarScores(
       }
       sum += ratio;
     }
-    opKpiScore = sum / opKpis.length;
+    opKpiScore = sum / currentOpKpis.length;
   }
 
   // Measure decision responsiveness across leadership_actions
@@ -266,7 +287,7 @@ function computePillarScores(
 // Captures today's Enterprise + per-Department health snapshots (used by API endpoint and daily cron)
 export async function captureAllHealthSnapshots(): Promise<number> {
   const supabase = getSupabaseAdmin();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLagosTodayIso();
 
   // Load all portfolio inputs in parallel via privileged admin client
   const [deptRes, projRes, riskRes, actRes, budRes, kpiRes] = await Promise.all([
@@ -280,6 +301,10 @@ export async function captureAllHealthSnapshots(): Promise<number> {
 
   if (deptRes.error) throw deptRes.error;
   if (projRes.error) throw projRes.error;
+  if (riskRes.error) throw riskRes.error;
+  if (actRes.error) throw actRes.error;
+  if (budRes.error) throw budRes.error;
+  if (kpiRes.error) throw kpiRes.error;
 
   const departments = deptRes.data ?? [];
   const projects = projRes.data ?? [];
@@ -314,8 +339,9 @@ export async function captureAllHealthSnapshots(): Promise<number> {
   return rows.length;
 }
 
-// All routes below require a valid authenticated Supabase user JWT
+// All routes below require a valid authenticated Supabase user JWT and Super Admin role
 router.use(authenticate);
+router.use(requireRole(['Super Admin']));
 
 // GET /api/executive/health — computes real-time overall & department health scores + returns historical snapshots
 router.get('/health', async (req, res, next) => {
