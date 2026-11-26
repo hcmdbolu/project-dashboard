@@ -6,7 +6,7 @@
 -- 4. Ownership Audit Triggers, Updated RLS Policies & Realtime Publication
 -- ============================================================================
 
--- 1. Junction Tables
+-- 1. Junction Tables enabling M:N user edit co-ownership and department read sharing
 CREATE TABLE IF NOT EXISTS public.project_owners (
   project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -38,6 +38,7 @@ WHERE owner_id IS NOT NULL
 ON CONFLICT DO NOTHING;
 
 -- 3. SECURITY DEFINER RLS Helper Functions (prevents circular RLS evaluation)
+-- Check whether a user appears in project_owners (grants view + edit rights)
 CREATE OR REPLACE FUNCTION public.is_project_co_owner(_project_id uuid, _user_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -53,6 +54,7 @@ AS $$
   );
 $$;
 
+-- Check whether a department appears in project_department_owners (grants view-only access to dept members)
 CREATE OR REPLACE FUNCTION public.is_project_dept_owner(_project_id uuid, _dept_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -333,7 +335,7 @@ CREATE POLICY "Role-scoped audit log reads"
   ON public.audit_logs FOR SELECT TO authenticated
   USING (public.can_view_project(project_id));
 
--- 6. Supabase Realtime Publication & Grants
+-- 6. Supabase Realtime Publication & Grants (idempotent publication registration + RLS-guarded table grants)
 DO $$
 BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE public.project_owners;

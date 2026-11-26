@@ -1,8 +1,10 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
+// Singleton caches so we reuse HTTP clients across requests
 let adminClient: SupabaseClient | null = null;
 let authClient: SupabaseClient | null = null;
 
+// Fail explicitly if a required Supabase secret or URL is missing from environment variables
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -11,6 +13,7 @@ function requireEnv(name: string): string {
   return value;
 }
 
+// Returns a privileged Supabase Service Role client (bypasses RLS — server-side admin endpoints only)
 export function getSupabaseAdmin(): SupabaseClient {
   if (!adminClient) {
     adminClient = createClient(
@@ -27,6 +30,7 @@ export function getSupabaseAdmin(): SupabaseClient {
   return adminClient;
 }
 
+// Returns a public-key Supabase client used strictly to verify incoming caller Bearer JWTs
 export function getSupabaseAuthClient(): SupabaseClient {
   if (!authClient) {
     authClient = createClient(
@@ -42,4 +46,3 @@ export function getSupabaseAuthClient(): SupabaseClient {
   }
   return authClient;
 }
-

@@ -1,3 +1,4 @@
+// Bar chart comparing initiative volume across each Greensprings campus
 import React, { useMemo } from 'react';
 import {
   Bar,
@@ -11,15 +12,18 @@ import {
 import { CAMPUSES } from '../../lib/formatters';
 import { Project } from '../../types/portfolio';
 
+// Scoped projects array rendered by campus
 interface ProjectsByCampusChartProps {
   projects: Project[];
 }
 
+// Vertical bar chart seeding every known campus at zero before counting active projects
 export const ProjectsByCampusChart: React.FC<ProjectsByCampusChartProps> = ({
   projects,
 }) => {
   const data = useMemo(() => {
     const counts: Record<string, number> = {};
+    // Pre-populate all official campuses so empty sites still appear cleanly on the axis
     CAMPUSES.forEach((c) => {
       counts[c] = 0;
     });

@@ -1,3 +1,4 @@
+// RBAC user provisioning and role/department/campus administration page backed by Express Admin API
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Shield, Trash2, X } from 'lucide-react';
 import {
@@ -46,6 +47,7 @@ export const UserManagementPage: React.FC = () => {
   const [deletingUser, setDeletingUser] = useState<Profile | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
+  // Super Admins can assign any of the 5 roles; Department Admins are restricted to departmental roles
   const assignableRoles = useMemo(
     () =>
       isDepartmentAdmin && !isSuperAdmin
@@ -59,6 +61,7 @@ export const UserManagementPage: React.FC = () => {
     r === 'Project Manager' ||
     r === 'Project Owner';
 
+  // Fetch scoped user directory from Express service-role endpoint (or Demo Mode fixture list)
   const loadUsers = useCallback(async () => {
     if (isDemoMode) {
       const scoped =
@@ -118,6 +121,7 @@ export const UserManagementPage: React.FC = () => {
     setCreateOpen(true);
   };
 
+  // Provision a new auth user + profile (forcing department scope when called by a Department Admin)
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     const resolvedDept = roleRequiresDepartment(newRole)

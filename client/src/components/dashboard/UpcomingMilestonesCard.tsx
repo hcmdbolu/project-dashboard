@@ -1,3 +1,4 @@
+// Chronological card listing the next six incomplete project delivery milestones
 import React, { useMemo } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -5,21 +6,25 @@ import { formatDate, isPastDue } from '../../lib/formatters';
 import { Project } from '../../types/portfolio';
 import { CampusBadge, RagBadge } from '../ui/Badges';
 
+// Projects collection filtered down to active, non-completed initiatives
 interface UpcomingMilestonesCardProps {
   projects: Project[];
 }
 
+// Render nearest due dates first and flag overdue milestones in red
 export const UpcomingMilestonesCard: React.FC<UpcomingMilestonesCardProps> = ({
   projects,
 }) => {
   const milestones = useMemo(() => {
     return projects
+      // Exclude completed Blue projects or 100%-complete initiatives
       .filter((p) => p.rag_status !== 'Blue' && p.percent_complete < 100)
       .map((p) => ({
         project: p,
         date: p.milestone_due_date || p.target_end_date,
         label: p.next_milestone || 'Target Project Delivery',
       }))
+      // Sort chronologically by ISO date string and cap at 6 rows
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(0, 6);
   }, [projects]);
@@ -53,6 +58,7 @@ export const UpcomingMilestonesCard: React.FC<UpcomingMilestonesCardProps> = ({
                 key={project.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50/75"
               >
+                {/* Project deep-link, campus badge, and milestone checkpoint label */}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
@@ -71,6 +77,7 @@ export const UpcomingMilestonesCard: React.FC<UpcomingMilestonesCardProps> = ({
                   </p>
                 </div>
 
+                {/* Due date with Past Due emphasis and project RAG indicator */}
                 <div className="flex items-center gap-3">
                   <span
                     className={`text-xs font-semibold ${

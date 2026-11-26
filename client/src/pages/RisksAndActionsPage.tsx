@@ -1,3 +1,4 @@
+// Centralized governance registers for managing project risks, root-cause blockers, and leadership escalation actions
 import React, { useMemo, useState } from 'react';
 import { CheckSquare, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -11,9 +12,10 @@ import {
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { formatDate, isPastDue } from '../lib/formatters';
+import { BLOCKER_CATEGORIES, formatDate, isPastDue } from '../lib/formatters';
 import {
   ActionStatus,
+  BlockerCategory,
   LeadershipActionInput,
   RiskInput,
   RiskSeverity,
@@ -42,6 +44,7 @@ export const RisksAndActionsPage: React.FC = () => {
     deleteAction,
   } = usePortfolio();
 
+  // Active tab switcher, status filter selects, and create-modal form states
   const [tab, setTab] = useState<'risks' | 'actions'>('risks');
   const [riskFilter, setRiskFilter] = useState<RiskStatus | 'ALL'>('ALL');
   const [actionFilter, setActionFilter] = useState<ActionStatus | 'ALL'>('ALL');
@@ -69,6 +72,7 @@ export const RisksAndActionsPage: React.FC = () => {
     status: 'Open',
     risk_owner: '',
     target_date: new Date().toISOString().slice(0, 10),
+    blocker_category: 'Technical / Scope',
   });
 
   const [newAction, setNewAction] = useState<Omit<LeadershipActionInput, 'department_id'>>({
@@ -79,6 +83,7 @@ export const RisksAndActionsPage: React.FC = () => {
     due_date: new Date().toISOString().slice(0, 10),
     status: 'Pending Decision',
     impact_if_delayed: '',
+    blocker_category: 'Leadership Decision',
   });
 
   const projectMap = useMemo(
@@ -94,6 +99,7 @@ export const RisksAndActionsPage: React.FC = () => {
     return actions.filter((a) => actionFilter === 'ALL' || a.status === actionFilter);
   }, [actions, actionFilter]);
 
+  // Evaluate edit/delete rights against the parent project's ownership & department scope
   const canModifyRecord = (projectId: string, recordDeptId: string): boolean => {
     const proj = projectMap.get(projectId);
     if (proj) return canEditProject(proj);
@@ -126,6 +132,7 @@ export const RisksAndActionsPage: React.FC = () => {
     setActionModalOpen(true);
   };
 
+  // Persist a new risk or leadership action linked to the selected project's owning department
   const handleSaveRisk = async (e: React.FormEvent) => {
     e.preventDefault();
     const proj = projectMap.get(newRisk.project_id);
@@ -572,18 +579,41 @@ export const RisksAndActionsPage: React.FC = () => {
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Mitigation Plan
-              </label>
-              <input
-                type="text"
-                value={newRisk.mitigation_plan}
-                onChange={(e) =>
-                  setNewRisk({ ...newRisk, mitigation_plan: e.target.value })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Mitigation Plan
+                </label>
+                <input
+                  type="text"
+                  value={newRisk.mitigation_plan}
+                  onChange={(e) =>
+                    setNewRisk({ ...newRisk, mitigation_plan: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Root-Cause Category
+                </label>
+                <select
+                  value={newRisk.blocker_category ?? 'Technical / Scope'}
+                  onChange={(e) =>
+                    setNewRisk({
+                      ...newRisk,
+                      blocker_category: e.target.value as BlockerCategory,
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  {BLOCKER_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -680,18 +710,41 @@ export const RisksAndActionsPage: React.FC = () => {
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Required By / Escalation Body
-              </label>
-              <input
-                type="text"
-                value={newAction.required_by}
-                onChange={(e) =>
-                  setNewAction({ ...newAction, required_by: e.target.value })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Required By / Escalation Body
+                </label>
+                <input
+                  type="text"
+                  value={newAction.required_by}
+                  onChange={(e) =>
+                    setNewAction({ ...newAction, required_by: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Root-Cause Category
+                </label>
+                <select
+                  value={newAction.blocker_category ?? 'Leadership Decision'}
+                  onChange={(e) =>
+                    setNewAction({
+                      ...newAction,
+                      blocker_category: e.target.value as BlockerCategory,
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  {BLOCKER_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">

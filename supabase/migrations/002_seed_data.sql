@@ -4,7 +4,7 @@
 -- Campuses: Lekki, Ikoyi, Anthos, Anthony, All Campuses
 -- ============================================================================
 
--- 1. Seed Departments
+-- 1. Seed Departments (ON CONFLICT guarantees safe idempotent re-execution)
 INSERT INTO public.departments (id, name, code, description) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'IT', 'IT', 'Information Technology, Enterprise Systems, Infrastructure & Cybersecurity'),
   ('aaaaaaaa-0000-4000-8000-000000000002', 'Maintenance', 'MNT', 'Preventive & Corrective Plant, HVAC, Electrical & Building Maintenance'),
@@ -12,7 +12,7 @@ INSERT INTO public.departments (id, name, code, description) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000004', 'Facilities', 'FAC', 'Capital Works, Campus Grounds, Power Infrastructure & Security Upgrades')
 ON CONFLICT (code) DO NOTHING;
 
--- 2. Seed Global Dynamic Categories
+-- 2. Seed Global Dynamic Categories (department_id NULL makes categories shared across all departments)
 INSERT INTO public.categories (id, name, department_id) VALUES
   ('bbbbbbbb-0000-4000-8000-000000000001', 'Infrastructure', NULL),
   ('bbbbbbbb-0000-4000-8000-000000000002', 'Software Applications', NULL),
@@ -24,7 +24,7 @@ INSERT INTO public.categories (id, name, department_id) VALUES
   ('bbbbbbbb-0000-4000-8000-000000000008', 'Facility Maintenance', NULL)
 ON CONFLICT DO NOTHING;
 
--- 3. Seed Department Budgets (2026/2027 Session)
+-- 3. Seed Department Budgets (2026/2027 Session initial fiscal ceilings and pending requests)
 INSERT INTO public.department_budgets (
   id, department_id, fiscal_period, proposed_amount, approved_amount, status, review_notes
 ) VALUES
@@ -34,7 +34,7 @@ INSERT INTO public.department_budgets (
   ('cccccccc-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000004', '2026/2027 Session', 120000000.00, 110000000.00, 'Approved', 'Approved solar-hybrid and perimeter security allocation.')
 ON CONFLICT (department_id, fiscal_period) DO NOTHING;
 
--- 4. Seed Enterprise Multi-Department Projects (GSL-PROJECT-001 through 012)
+-- 4. Seed Enterprise Multi-Department Projects (priority_score is computed automatically via GENERATED column)
 INSERT INTO public.projects (
   id, project_code, department_id, category_id, name, campus,
   technical_lead_name, approval_authority,

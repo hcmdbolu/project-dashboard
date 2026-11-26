@@ -1,14 +1,17 @@
+// Inline RAG status dropdown for authorized editors, falling back to RagBadge for read-only users
 import React, { useState } from 'react';
 import { getRagLabel, RAG_COLORS, RAG_STATUSES } from '../../lib/formatters';
 import { RagStatus } from '../../types/portfolio';
 import { RagBadge } from '../ui/Badges';
 
+// Current status, RBAC write flag, and async update handler
 interface InlineRagSelectProps {
   value: RagStatus;
   canEdit: boolean;
   onCommit: (nextStatus: RagStatus) => Promise<boolean>;
 }
 
+// Styled status pill dropdown displaying semantic labels (On Track, Attention Needed, etc.)
 export const InlineRagSelect: React.FC<InlineRagSelectProps> = ({
   value,
   canEdit,
@@ -16,6 +19,7 @@ export const InlineRagSelect: React.FC<InlineRagSelectProps> = ({
 }) => {
   const [saving, setSaving] = useState(false);
 
+  // Render non-interactive badge when user lacks edit rights
   if (!canEdit) {
     return <RagBadge status={value} />;
   }

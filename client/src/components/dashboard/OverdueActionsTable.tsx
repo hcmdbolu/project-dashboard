@@ -1,3 +1,4 @@
+// Executive dashboard table displaying the six earliest pending or overdue leadership decisions
 import React, { useMemo } from 'react';
 import { ArrowUpRight, ClockAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -5,21 +6,25 @@ import { formatDate, isPastDue } from '../../lib/formatters';
 import { LeadershipAction, Project } from '../../types/portfolio';
 import { ActionStatusBadge } from '../ui/Badges';
 
+// Scoped leadership action items paired with projects for code resolution
 interface OverdueActionsTableProps {
   actions: LeadershipAction[];
   projects: Project[];
 }
 
+// Chronological decision queue highlighting past-due items dynamically in red
 export const OverdueActionsTable: React.FC<OverdueActionsTableProps> = ({
   actions,
   projects,
 }) => {
+  // Fast lookup map from project_id to Project record
   const projectMap = useMemo(() => {
     const map = new Map<string, Project>();
     projects.forEach((p) => map.set(p.id, p));
     return map;
   }, [projects]);
 
+  // Filter out Closed items and display up to 6 sorted by earliest due date
   const surfacedActions = useMemo(() => {
     return actions
       .filter((a) => a.status !== 'Closed')
@@ -72,6 +77,7 @@ export const OverdueActionsTable: React.FC<OverdueActionsTableProps> = ({
             ) : (
               surfacedActions.map((action) => {
                 const project = projectMap.get(action.project_id);
+                // Dynamically compute Overdue status if status is flagged or due date is in the past
                 const overdue = action.status === 'Overdue' || isPastDue(action.due_date);
                 return (
                   <tr key={action.id} className="hover:bg-slate-50/80">

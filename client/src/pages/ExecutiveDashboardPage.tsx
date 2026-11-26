@@ -1,9 +1,13 @@
+// Executive home dashboard combining Enterprise Health Score, COO decision queue, KPI drill-downs, and charts
 import React, { useMemo, useState } from 'react';
 import { Building2, CalendarCheck2, Filter, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { DepartmentBudgetChart } from '../components/dashboard/DepartmentBudgetChart';
+import { DepartmentScorecardTable } from '../components/dashboard/DepartmentScorecardTable';
+import { EnterpriseHealthHero } from '../components/dashboard/EnterpriseHealthHero';
 import { KpiDrillDownModal } from '../components/dashboard/KpiDrillDownModal';
 import { KpiGrid } from '../components/dashboard/KpiGrid';
+import { LeadershipFocusPanel } from '../components/dashboard/LeadershipFocusPanel';
 import { OverdueActionsTable } from '../components/dashboard/OverdueActionsTable';
 import { ProjectsByCampusChart } from '../components/dashboard/ProjectsByCampusChart';
 import { ProjectsByCategoryChart } from '../components/dashboard/ProjectsByCategoryChart';
@@ -16,6 +20,12 @@ import { GslLogo } from '../components/ui/GslLogo';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
+  computeBlockerBreakdown,
+  computeDepartmentScorecard,
+  computeEnterpriseHealthScore,
+  computeLeadershipFocusQueue,
+} from '../lib/executiveMetrics';
+import {
   CAMPUSES,
   computePortfolioKpis,
   GOVERNANCE_META,
@@ -25,6 +35,7 @@ import { Campus, KpiMetricKey } from '../types/portfolio';
 export const ExecutiveDashboardPage: React.FC = () => {
   const {
     role,
+    isSuperAdmin,
     isOrgWide,
     canEditProject,
     canDeleteProject,
@@ -37,19 +48,24 @@ export const ExecutiveDashboardPage: React.FC = () => {
     projects,
     risks,
     actions,
+    operationalKpis,
+    healthSnapshots,
     loading,
     selectedDepartmentId,
     setSelectedDepartmentId,
     activeDepartment,
     getDepartmentName,
     updateProjectInline,
+    captureHealthSnapshot,
   } = usePortfolio();
 
+  // Track active KPI modal drill-down selection and campus filter
   const [selectedKpi, setSelectedKpi] = useState<KpiMetricKey | null>(null);
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
 
   const isOwnerScoped = role === 'Project Owner';
 
+  // Apply campus dropdown filter across the role/department-scoped portfolio (retaining All Campuses initiatives)
   const filteredProjects = useMemo(() => {
     if (campusFilter === 'ALL') return projects;
     return projects.filter(
@@ -86,6 +102,75 @@ export const ExecutiveDashboardPage: React.FC = () => {
         visibleBudgets
       ),
     [filteredProjects, filteredRisks, filteredActions, visibleBudgets]
+  );
+
+  // Compute weighted 5-pillar Enterprise Health Score and period-over-period delta
+  const enterpriseHealth = useMemo(
+    () =>
+      computeEnterpriseHealthScore({
+        projects: filteredProjects,
+        risks: filteredRisks,
+        actions: filteredActions,
+        budgets: visibleBudgets,
+        operationalKpis,
+        snapshots: healthSnapshots,
+        departmentId: activeDepartment?.id ?? null,
+      }),
+    [
+      activeDepartment?.id,
+      filteredActions,
+      filteredProjects,
+      filteredRisks,
+      healthSnapshots,
+      operationalKpis,
+      visibleBudgets,
+    ]
+  );
+
+  // Prioritize open leadership decisions and High/Critical risks for COO daily intervention
+  const leadershipFocus = useMemo(
+    () =>
+      computeLeadershipFocusQueue({
+        projects: filteredProjects,
+        risks: filteredRisks,
+        actions: filteredActions,
+      }),
+    [filteredActions, filteredProjects, filteredRisks]
+  );
+
+  // Aggregate systemic blocker root-causes across open actions and risks
+  const blockerBreakdown = useMemo(
+    () =>
+      computeBlockerBreakdown({
+        projects: filteredProjects,
+        risks: filteredRisks,
+        actions: filteredActions,
+      }),
+    [filteredActions, filteredProjects, filteredRisks]
+  );
+
+  // Compute per-department accountability scorecard rows ordered by health score
+  const departmentScorecard = useMemo(
+    () =>
+      computeDepartmentScorecard({
+        departments: activeDepartment ? [activeDepartment] : departments,
+        projects: filteredProjects,
+        risks: filteredRisks,
+        actions: filteredActions,
+        budgets: visibleBudgets,
+        operationalKpis,
+        snapshots: healthSnapshots,
+      }),
+    [
+      activeDepartment,
+      departments,
+      filteredActions,
+      filteredProjects,
+      filteredRisks,
+      healthSnapshots,
+      operationalKpis,
+      visibleBudgets,
+    ]
   );
 
   const activeDepartmentLabel = activeDepartment
@@ -240,7 +325,32 @@ export const ExecutiveDashboardPage: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* 2. Clickable Executive KPIs & Status Key */}
+          {/* 2. 30-Second Executive Outcome Layer */}
+          <EnterpriseHealthHero
+            health={enterpriseHealth}
+            scopeLabel={activeDepartmentLabel}
+            isSuperAdmin={isSuperAdmin}
+            canViewOperations={!isOwnerScoped}
+            onCaptureSnapshot={() => void captureHealthSnapshot()}
+          />
+
+          <LeadershipFocusPanel
+            focusItems={leadershipFocus.items}
+            blockedCapitalNgn={leadershipFocus.blockedCapitalNgn}
+            blockedProjectCount={leadershipFocus.blockedProjectCount}
+            blockerBreakdown={blockerBreakdown}
+            getDepartmentName={getDepartmentName}
+          />
+
+          {isOrgWide && (
+            <DepartmentScorecardTable
+              rows={departmentScorecard}
+              selectedDepartmentId={selectedDepartmentId}
+              onSelectDepartment={setSelectedDepartmentId}
+            />
+          )}
+
+          {/* 3. Clickable Executive KPIs & Status Key */}
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-medium text-slate-500">

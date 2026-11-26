@@ -1,6 +1,9 @@
 import cron from 'node-cron';
 import { getSupabaseAdmin } from '../lib/supabaseAdmin.js';
+// Snapshot generator captured daily alongside overdue action sync
+import { captureAllHealthSnapshots } from '../routes/executive.js';
 
+// Marks Pending Decision / In Review leadership actions as Overdue once due_date < today
 export async function syncOverdueLeadershipActions(): Promise<number> {
   const supabase = getSupabaseAdmin();
   const today = new Date().toISOString().slice(0, 10);
@@ -19,6 +22,7 @@ export async function syncOverdueLeadershipActions(): Promise<number> {
   return data?.length ?? 0;
 }
 
+// Registers the daily scheduled job when ENABLE_OVERDUE_CRON=true
 export function startOverdueActionsCron(): void {
   if (process.env.ENABLE_OVERDUE_CRON !== 'true') {
     return;
@@ -30,12 +34,14 @@ export function startOverdueActionsCron(): void {
     async () => {
       try {
         const updatedCount = await syncOverdueLeadershipActions();
-        console.log(`[cron] Overdue leadership actions synced: ${updatedCount} updated.`);
+        const snapshotCount = await captureAllHealthSnapshots();
+        console.log(
+          `[cron] Overdue actions synced: ${updatedCount}; Health snapshots captured: ${snapshotCount}.`
+        );
       } catch (err) {
-        console.error('[cron] Error syncing overdue leadership actions:', err);
+        console.error('[cron] Error running daily portfolio sync:', err);
       }
     },
     { timezone: 'Africa/Lagos' }
   );
 }
-

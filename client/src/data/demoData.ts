@@ -1,14 +1,59 @@
+// Offline demo seed fixtures mirroring the Supabase schema for preview and local persona switching
 import {
   AuditLog,
   CategoryItem,
   Department,
   DepartmentBudget,
+  DepartmentOperationalKpi,
+  HealthScoreSnapshot,
   LeadershipAction,
   Profile,
   Project,
   Risk,
+  StrategicPillar,
 } from '../types/portfolio';
 
+// Institutional strategic pillars aligned across initiatives
+export const DEMO_STRATEGIC_PILLARS: StrategicPillar[] = [
+  {
+    id: 'dddddddd-0000-4000-8000-000000000001',
+    name: 'Academic Digital Excellence',
+    code: 'ADE',
+    description:
+      'Reliable campus connectivity, unified student records, and modern classroom learning technology.',
+    target_summary: '100% CBT exam readiness and unified SIS adoption across all 4 campuses',
+    sort_order: 1,
+  },
+  {
+    id: 'dddddddd-0000-4000-8000-000000000002',
+    name: 'Campus Safety & Infrastructure',
+    code: 'CSI',
+    description:
+      'Perimeter access security, fleet roadworthiness, HVAC reliability, and clean boarding water systems.',
+    target_summary: 'Zero preventable safety incidents and >=99% utility readiness',
+    sort_order: 2,
+  },
+  {
+    id: 'dddddddd-0000-4000-8000-000000000003',
+    name: 'Operational Efficiency & Cost Savings',
+    code: 'OEC',
+    description:
+      'Energy hybridization, automated backups, and preventive maintenance lowering recurring OpEx.',
+    target_summary: 'Deliver >=₦30M/yr verified operational savings across departments',
+    sort_order: 3,
+  },
+  {
+    id: 'dddddddd-0000-4000-8000-000000000004',
+    name: 'Inclusive Learning & Parent Trust',
+    code: 'ILP',
+    description:
+      'Specialized Anthos assistive learning tech and live parent bus-tracking visibility.',
+    target_summary: '95%+ parent telemetry coverage and full sensory lab readiness',
+    sort_order: 4,
+  },
+];
+
+// Core Greensprings operating departments
 export const DEMO_DEPARTMENTS: Department[] = [
   {
     id: 'aaaaaaaa-0000-4000-8000-000000000001',
@@ -36,6 +81,7 @@ export const DEMO_DEPARTMENTS: Department[] = [
   },
 ];
 
+// Global project classification categories available across departments
 export const DEMO_CATEGORIES: CategoryItem[] = [
   { id: 'bbbbbbbb-0000-4000-8000-000000000001', name: 'Infrastructure', department_id: null },
   { id: 'bbbbbbbb-0000-4000-8000-000000000002', name: 'Software Applications', department_id: null },
@@ -47,6 +93,7 @@ export const DEMO_CATEGORIES: CategoryItem[] = [
   { id: 'bbbbbbbb-0000-4000-8000-000000000008', name: 'Facility Maintenance', department_id: null },
 ];
 
+// Sample user profiles across all 5 RBAC roles for the Demo Mode persona switcher
 export const DEMO_USERS: Profile[] = [
   {
     id: 'demo-super-admin',
@@ -529,6 +576,9 @@ export const DEMO_PROJECTS: Project[] = [
     percent_complete: 100,
     schedule_status: 'Completed',
     rag_status: 'Blue',
+    benefit_realization_status: 'Achieved',
+    verified_savings_ngn: 3600000,
+    pillar_id: 'dddddddd-0000-4000-8000-000000000002',
     next_milestone: 'Completed & Handed Over',
     milestone_due_date: '2026-10-20',
     target_end_date: '2026-10-20',
@@ -543,6 +593,7 @@ export const DEMO_PROJECTS: Project[] = [
   },
 ];
 
+// Seeded portfolio risks carrying blocker categories for root-cause Pareto grouping
 export const DEMO_RISKS: Risk[] = [
   {
     id: 'r-1',
@@ -555,6 +606,7 @@ export const DEMO_RISKS: Risk[] = [
     status: 'Open',
     risk_owner: 'Tolu Adeyemi',
     target_date: '2026-11-22',
+    blocker_category: 'Technical / Scope',
   },
   {
     id: 'r-2',
@@ -567,6 +619,7 @@ export const DEMO_RISKS: Risk[] = [
     status: 'Open',
     risk_owner: 'Procurement Manager',
     target_date: '2026-11-24',
+    blocker_category: 'Procurement / Customs',
   },
   {
     id: 'r-3',
@@ -578,6 +631,7 @@ export const DEMO_RISKS: Risk[] = [
     status: 'Open',
     risk_owner: 'Babatunde Cole',
     target_date: '2026-11-26',
+    blocker_category: 'Budget / FX',
   },
   {
     id: 'r-4',
@@ -590,6 +644,7 @@ export const DEMO_RISKS: Risk[] = [
     status: 'Open',
     risk_owner: 'Emeka Obi',
     target_date: '2026-11-25',
+    blocker_category: 'Vendor Delivery',
   },
   {
     id: 'r-5',
@@ -601,6 +656,7 @@ export const DEMO_RISKS: Risk[] = [
     status: 'Open',
     risk_owner: 'Engr. Musa Bello',
     target_date: '2026-11-29',
+    blocker_category: 'Procurement / Customs',
   },
   {
     id: 'r-6',
@@ -612,6 +668,7 @@ export const DEMO_RISKS: Risk[] = [
     status: 'Open',
     risk_owner: 'Engr. Kunle Adeola',
     target_date: '2026-11-27',
+    blocker_category: 'Budget / FX',
   },
 ];
 
@@ -627,6 +684,7 @@ export const DEMO_ACTIONS: LeadershipAction[] = [
     due_date: '2026-11-05',
     impact_if_delayed: 'Term 1 report cards risk delayed publication.',
     status: 'Overdue',
+    blocker_category: 'Leadership Decision',
   },
   {
     id: 'a-2',
@@ -639,6 +697,7 @@ export const DEMO_ACTIONS: LeadershipAction[] = [
     due_date: '2026-11-08',
     impact_if_delayed: 'Sensory Lab launch slips into next term.',
     status: 'Overdue',
+    blocker_category: 'Procurement / Customs',
   },
   {
     id: 'a-3',
@@ -651,6 +710,7 @@ export const DEMO_ACTIONS: LeadershipAction[] = [
     due_date: '2026-11-14',
     impact_if_delayed: 'Bus delivery misses Term 2 opening week.',
     status: 'Overdue',
+    blocker_category: 'Budget / FX',
   },
   {
     id: 'a-4',
@@ -663,6 +723,7 @@ export const DEMO_ACTIONS: LeadershipAction[] = [
     due_date: '2026-11-24',
     impact_if_delayed: 'Vendor quote expires adding 6-week delay.',
     status: 'Pending Decision',
+    blocker_category: 'Budget / FX',
   },
   {
     id: 'a-5',
@@ -675,9 +736,181 @@ export const DEMO_ACTIONS: LeadershipAction[] = [
     due_date: '2026-11-27',
     impact_if_delayed: 'Pump commissioning pushes into exam week.',
     status: 'In Review',
+    blocker_category: 'Leadership Decision',
   },
 ];
 
+export const DEMO_OPERATIONAL_KPIS: DepartmentOperationalKpi[] = [
+  {
+    id: 'kpi-1',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+    campus: 'All Campuses',
+    metric_name: 'Campus Wi-Fi & Core Network Uptime',
+    unit: '%',
+    target_value: 99.5,
+    actual_value: 99.2,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Minor boarding block AP cutover maintenance window.',
+  },
+  {
+    id: 'kpi-2',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+    campus: 'All Campuses',
+    metric_name: 'SIS / Academic Portal Availability',
+    unit: '%',
+    target_value: 99.9,
+    actual_value: 99.85,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Meets CBT & Term 1 exam readiness SLA.',
+  },
+  {
+    id: 'kpi-3',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+    campus: 'All Campuses',
+    metric_name: 'IT Helpdesk Same-Day SLA Resolution',
+    unit: '%',
+    target_value: 90,
+    actual_value: 92.4,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Above SLA target across all campuses.',
+  },
+  {
+    id: 'kpi-4',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000002',
+    campus: 'All Campuses',
+    metric_name: 'Preventive Maintenance Schedule Completion',
+    unit: '%',
+    target_value: 92,
+    actual_value: 86.5,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Delayed RO skid delivery impacted Lekki plumbing PM.',
+  },
+  {
+    id: 'kpi-5',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000002',
+    campus: 'Anthony',
+    metric_name: 'Critical Facility Repair MTTR',
+    unit: 'hrs',
+    target_value: 24,
+    actual_value: 19.5,
+    higher_is_better: false,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Improved chiller turnaround at Anthony.',
+  },
+  {
+    id: 'kpi-6',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000003',
+    campus: 'All Campuses',
+    metric_name: 'On-Time Morning & Afternoon Bus Arrivals',
+    unit: '%',
+    target_value: 95,
+    actual_value: 91,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: '3 aging Anthony coaster buses awaiting replacement.',
+  },
+  {
+    id: 'kpi-7',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000003',
+    campus: 'All Campuses',
+    metric_name: 'Fleet Inspection & Safety Compliance',
+    unit: '%',
+    target_value: 100,
+    actual_value: 96,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Zero safety incidents; replacement fleet queued.',
+  },
+  {
+    id: 'kpi-8',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000004',
+    campus: 'All Campuses',
+    metric_name: 'Campus Power Availability & Changeover Uptime',
+    unit: '%',
+    target_value: 99.5,
+    actual_value: 99.7,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Solar-hybrid Phase 1 sustaining near-100% uptime.',
+  },
+  {
+    id: 'kpi-9',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000004',
+    campus: 'All Campuses',
+    metric_name: 'Perimeter Access & CCTV Compliance',
+    unit: '%',
+    target_value: 100,
+    actual_value: 100,
+    higher_is_better: true,
+    period_month: new Date().toISOString().slice(0, 7),
+    notes: 'Ikoyi & Anthony automated gates active.',
+  },
+];
+
+// Prior-period health snapshots enabling trend deltas (current vs. baseline)
+export const DEMO_HEALTH_SNAPSHOTS: HealthScoreSnapshot[] = [
+  {
+    id: 'snap-ent-prev',
+    department_id: null,
+    snapshot_date: '2026-10-25',
+    overall_score: 72,
+    strategic_score: 74,
+    delivery_score: 70,
+    budget_score: 76,
+    risk_score: 64,
+    operational_score: 78,
+  },
+  {
+    id: 'snap-it-prev',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+    snapshot_date: '2026-10-25',
+    overall_score: 71,
+    strategic_score: 75,
+    delivery_score: 69,
+    budget_score: 77,
+    risk_score: 60,
+    operational_score: 76,
+  },
+  {
+    id: 'snap-mnt-prev',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000002',
+    snapshot_date: '2026-10-25',
+    overall_score: 76,
+    strategic_score: 74,
+    delivery_score: 72,
+    budget_score: 80,
+    risk_score: 74,
+    operational_score: 80,
+  },
+  {
+    id: 'snap-trn-prev',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000003',
+    snapshot_date: '2026-10-25',
+    overall_score: 61,
+    strategic_score: 60,
+    delivery_score: 58,
+    budget_score: 55,
+    risk_score: 62,
+    operational_score: 74,
+  },
+  {
+    id: 'snap-fac-prev',
+    department_id: 'aaaaaaaa-0000-4000-8000-000000000004',
+    snapshot_date: '2026-10-25',
+    overall_score: 81,
+    strategic_score: 82,
+    delivery_score: 80,
+    budget_score: 84,
+    risk_score: 76,
+    operational_score: 86,
+  },
+];
+
+// Sample project field change audit history entries
 export const DEMO_AUDIT_LOGS: AuditLog[] = [
   {
     id: 'log-1',

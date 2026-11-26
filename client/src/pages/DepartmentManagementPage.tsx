@@ -1,3 +1,4 @@
+// Super Admin page for creating, editing, and deleting organizational departments with live stats
 import React, { useMemo, useState } from 'react';
 import { Building2, Edit3, Plus, Trash2, X } from 'lucide-react';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -26,6 +27,7 @@ export const DepartmentManagementPage: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState<Department | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Tally user count, project count, approved budget ceiling, and allocations per department
   const statsMap = useMemo(() => {
     const map = new Map<
       string,
@@ -70,6 +72,7 @@ export const DepartmentManagementPage: React.FC = () => {
     setModalOpen(true);
   };
 
+  // Save new or edited department name/code/description via Express API
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !code.trim()) return;

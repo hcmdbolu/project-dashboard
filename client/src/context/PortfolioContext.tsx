@@ -1,3 +1,4 @@
+// Central portfolio state provider managing Supabase/demo data hydration, Realtime subscriptions, scoping, and CRUD mutations
 import React, {
   createContext,
   useCallback,
@@ -12,8 +13,11 @@ import {
   DEMO_BUDGETS,
   DEMO_CATEGORIES,
   DEMO_DEPARTMENTS,
+  DEMO_HEALTH_SNAPSHOTS,
+  DEMO_OPERATIONAL_KPIS,
   DEMO_PROJECTS,
   DEMO_RISKS,
+  DEMO_STRATEGIC_PILLARS,
   DEMO_USERS,
 } from '../data/demoData';
 import {
@@ -30,6 +34,9 @@ import {
   Department,
   DepartmentBudget,
   DepartmentInput,
+  DepartmentOperationalKpi,
+  DepartmentOperationalKpiInput,
+  HealthScoreSnapshot,
   LeadershipAction,
   LeadershipActionInput,
   PortfolioKpis,
@@ -40,10 +47,12 @@ import {
   ProjectOwnerEntry,
   Risk,
   RiskInput,
+  StrategicPillar,
   ToastMessage,
 } from '../types/portfolio';
 import { useAuth } from './AuthContext';
 
+// Context surface exposed via usePortfolio() across dashboard, pages, and modals
 interface PortfolioContextValue {
   departments: Department[];
   categories: CategoryItem[];
@@ -54,6 +63,9 @@ interface PortfolioContextValue {
   risks: Risk[];
   actions: LeadershipAction[];
   auditLogs: AuditLog[];
+  strategicPillars: StrategicPillar[];
+  operationalKpis: DepartmentOperationalKpi[];
+  healthSnapshots: HealthScoreSnapshot[];
   kpis: PortfolioKpis;
   selectedDepartmentId: string | 'ALL';
   setSelectedDepartmentId: (deptId: string | 'ALL') => void;
@@ -66,7 +78,11 @@ interface PortfolioContextValue {
   refreshAll: () => Promise<void>;
   getDepartmentName: (departmentId: string | null | undefined) => string;
   getCategoryName: (categoryId: string | null | undefined) => string;
+  getPillarName: (pillarId: string | null | undefined) => string;
   getProfileName: (profileId: string | null | undefined) => string;
+  upsertOperationalKpi: (input: DepartmentOperationalKpiInput, id?: string) => Promise<boolean>;
+  deleteOperationalKpi: (id: string) => Promise<boolean>;
+  captureHealthSnapshot: () => Promise<boolean>;
   createCategory: (name: string, departmentId: string | null) => Promise<CategoryItem | null>;
   createDepartment: (input: DepartmentInput) => Promise<boolean>;
   updateDepartment: (id: string, input: Partial<DepartmentInput>) => Promise<boolean>;
@@ -102,9 +118,11 @@ interface PortfolioContextValue {
 
 const PortfolioContext = createContext<PortfolioContextValue | undefined>(undefined);
 
+// Express backend URL used for privileged service-role operations (department/user/executive endpoints)
 const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:4000';
 
+// Global provider holding normalized tables, scoped projections, and optimistic mutations
 export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     session,
@@ -164,6 +182,15 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(
     isSupabaseConfigured ? [] : DEMO_AUDIT_LOGS
   );
+  const [strategicPillars, setStrategicPillars] = useState<StrategicPillar[]>(
+    isSupabaseConfigured ? [] : DEMO_STRATEGIC_PILLARS
+  );
+  const [rawOperationalKpis, setRawOperationalKpis] = useState<DepartmentOperationalKpi[]>(
+    isSupabaseConfigured ? [] : DEMO_OPERATIONAL_KPIS
+  );
+  const [healthSnapshots, setHealthSnapshots] = useState<HealthScoreSnapshot[]>(
+    isSupabaseConfigured ? [] : DEMO_HEALTH_SNAPSHOTS
+  );
   const [selectedDepartmentId, setSelectedDepartmentIdState] = useState<string | 'ALL'>(
     'ALL'
   );
@@ -205,6 +232,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }, 4500);
   }, []);
 
+  // Fetch all portfolio entities concurrently from Supabase when authenticated, or clear state on sign-out
   const refreshAll = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) {
       setLoading(false);
@@ -221,6 +249,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setRawRisks([]);
       setRawActions([]);
       setAuditLogs([]);
+      setStrategicPillars([]);
+      setRawOperationalKpis([]);
+      setHealthSnapshots([]);
       setLoading(false);
       return;
     }
@@ -237,6 +268,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       riskRes,
       actionRes,
       auditRes,
+      pillarRes,
+      opKpiRes,
+      snapshotRes,
     ] = await Promise.all([
       supabase.from('departments').select('*').order('name', { ascending: true }),
       supabase.from('categories').select('*').order('name', { ascending: true }),
@@ -266,6 +300,16 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         .select('*')
         .order('changed_at', { ascending: false })
         .limit(200),
+      supabase.from('strategic_pillars').select('*').order('sort_order', { ascending: true }),
+      supabase
+        .from('department_operational_kpis')
+        .select('*')
+        .order('period_month', { ascending: false }),
+      supabase
+        .from('health_score_snapshots')
+        .select('*')
+        .order('snapshot_date', { ascending: false })
+        .limit(60),
     ]);
 
     const firstError =
@@ -298,14 +342,25 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setRawRisks((riskRes.data ?? []) as Risk[]);
       setRawActions((actionRes.data ?? []) as LeadershipAction[]);
       setAuditLogs((auditRes.data ?? []) as AuditLog[]);
+      if (!pillarRes.error) {
+        setStrategicPillars((pillarRes.data ?? []) as StrategicPillar[]);
+      }
+      if (!opKpiRes.error) {
+        setRawOperationalKpis((opKpiRes.data ?? []) as DepartmentOperationalKpi[]);
+      }
+      if (!snapshotRes.error) {
+        setHealthSnapshots((snapshotRes.data ?? []) as HealthScoreSnapshot[]);
+      }
     }
     setLoading(false);
   }, [pushToast, session]);
 
+  // Trigger initial data load whenever the auth session changes
   useEffect(() => {
     refreshAll();
   }, [refreshAll]);
 
+  // Subscribe to Supabase Realtime Postgres change events across all portfolio tables
   useEffect(() => {
     const client = supabase;
     if (!isSupabaseConfigured || !client || !session) return;
@@ -344,6 +399,16 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         { event: '*', schema: 'public', table: 'leadership_actions' },
         () => refreshAll()
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'department_operational_kpis' },
+        () => refreshAll()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'health_score_snapshots' },
+        () => refreshAll()
+      )
       .subscribe((status) => {
         setRealtimeConnected(status === 'SUBSCRIBED');
       });
@@ -353,6 +418,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [refreshAll, session]);
 
+  // Build O(1) lookup maps and readable label resolvers for UI components
   const deptMap = useMemo(
     () => new Map(departments.map((d) => [d.id, d])),
     [departments]
@@ -362,6 +428,10 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [categories]
   );
   const profMap = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
+  const pillarMap = useMemo(
+    () => new Map(strategicPillars.map((p) => [p.id, p])),
+    [strategicPillars]
+  );
 
   const getDepartmentName = useCallback(
     (id: string | null | undefined) => (id ? deptMap.get(id)?.name ?? '—' : 'All Departments'),
@@ -371,11 +441,16 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (id: string | null | undefined) => (id ? catMap.get(id)?.name ?? 'Uncategorized' : 'Uncategorized'),
     [catMap]
   );
+  const getPillarName = useCallback(
+    (id: string | null | undefined) => (id ? pillarMap.get(id)?.name ?? 'Unaligned' : 'Unaligned'),
+    [pillarMap]
+  );
   const getProfileName = useCallback(
     (id: string | null | undefined) => (id ? profMap.get(id)?.full_name ?? 'Unassigned' : 'Unassigned'),
     [profMap]
   );
 
+  // Group junction-table owner IDs by project_id for fast project hydration
   const ownersByProject = useMemo(() => {
     const map = new Map<string, string[]>();
     projectOwners.forEach((row) => {
@@ -423,6 +498,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         owner_names: ownerNames,
         owner_department_names: ownerDeptNames,
         category: getCategoryName(p.category_id),
+        pillar_name: getPillarName(p.pillar_id),
         project_manager_name: getProfileName(p.project_manager_id),
         owner_name: combinedLabel,
       };
@@ -431,6 +507,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     deptOwnersByProject,
     getCategoryName,
     getDepartmentName,
+    getPillarName,
     getProfileName,
     ownersByProject,
     rawProjects,
@@ -484,6 +561,15 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return roleScoped.filter((b) => b.department_id === selectedDepartmentId);
   }, [budgets, departmentId, isOrgWide, selectedDepartmentId]);
 
+  const visibleOperationalKpis = useMemo(() => {
+    const roleScoped = isOrgWide
+      ? rawOperationalKpis
+      : rawOperationalKpis.filter((k) => k.department_id === departmentId);
+    if (!isOrgWide || selectedDepartmentId === 'ALL') return roleScoped;
+    return roleScoped.filter((k) => k.department_id === selectedDepartmentId);
+  }, [departmentId, isOrgWide, rawOperationalKpis, selectedDepartmentId]);
+
+  // Aggregate portfolio KPI metrics from the currently scoped projects, risks, actions, and budgets
   const kpis = useMemo<PortfolioKpis>(
     () => computePortfolioKpis(visibleProjects, visibleRisks, visibleActions, visibleBudgets),
     [visibleActions, visibleBudgets, visibleProjects, visibleRisks]
@@ -499,6 +585,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return null;
   }, [departmentId, deptMap, isOrgWide, selectedDepartmentId]);
 
+  // Append local audit log entry in Demo Mode (live Supabase uses DB triggers instead)
   const recordDemoAudit = useCallback(
     (projectId: string, fieldName: string, oldVal: unknown, newVal: unknown) => {
       if (String(oldVal ?? '') === String(newVal ?? '')) return;
@@ -518,6 +605,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [profile?.id]
   );
 
+  // Guard project mutations with client-side RBAC check and user-friendly error toast
   const assertProjectEdit = useCallback(
     (projectId: string): Project | null => {
       const target = rawProjects.find((p) => p.id === projectId);
@@ -534,6 +622,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canEditProject, pushToast, rawProjects]
   );
 
+  // Create a custom project category if not already present in scope
   const createCategory = useCallback(
     async (name: string, deptId: string | null): Promise<CategoryItem | null> => {
       const trimmed = name.trim();
@@ -586,6 +675,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canCreateProject, categories, profile?.id, pushToast]
   );
 
+  // Create/update/delete operating departments via Express Admin API (or local state in Demo Mode)
   const createDepartment = useCallback(
     async (input: DepartmentInput): Promise<boolean> => {
       if (!isSuperAdmin) {
@@ -713,6 +803,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [isSuperAdmin, pushToast, rawProjects, session?.access_token]
   );
 
+  // Propose or save draft department fiscal budget ceiling
   const submitDepartmentBudget = useCallback(
     async (
       targetDeptId: string,
@@ -799,6 +890,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canProposeBudgets, profile?.id, pushToast]
   );
 
+  // Approve or reject submitted department budget requests (Super Admin only)
   const reviewDepartmentBudget = useCallback(
     async (
       budgetId: string,
@@ -851,6 +943,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canApproveBudgets, profile?.id, pushToast]
   );
 
+  // Optimistically update inline percent_complete / RAG / schedule status from table cells
   const updateProjectInline = useCallback(
     async (
       id: string,
@@ -903,6 +996,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [assertProjectEdit, profile?.id, pushToast, rawProjects, recordDemoAudit]
   );
 
+  // Compute next sequential GSL-PROJECT-XXX code locally when running in offline Demo Mode
   const generateNextDemoProjectCode = useCallback((existing: Project[]): string => {
     const maxNum = existing.reduce((max, p) => {
       const match = /GSL-PROJECT-(\d+)/i.exec(p.project_code);
@@ -911,6 +1005,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return `GSL-PROJECT-${String(maxNum + 1).padStart(3, '0')}`;
   }, []);
 
+  // Diff and reconcile project_owners and project_department_owners junction tables in Supabase
   const syncProjectOwnershipInSupabase = useCallback(
     async (
       projectId: string,
@@ -983,6 +1078,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [projectDepartmentOwners, projectOwners]
   );
 
+  // Insert a new initiative and synchronize its individual co-owner and department-owner links
   const createProject = useCallback(
     async (input: ProjectInput): Promise<boolean> => {
       if (!canCreateProject) {
@@ -1081,6 +1177,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ]
   );
 
+  // Update an existing initiative while protecting ownership fields unless caller holds ownership management rights
   const updateProject = useCallback(
     async (id: string, input: Partial<ProjectInput>): Promise<boolean> => {
       const target = assertProjectEdit(id);
@@ -1244,6 +1341,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ]
   );
 
+  // Batch-upsert or insert spreadsheet rows parsed by ExcelImportModal, then refresh portfolio state
   const bulkImportProjects = useCallback(
     async (items: ProjectInput[]): Promise<number> => {
       if (!canCreateProject) {
@@ -1372,6 +1470,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ]
   );
 
+  // Permanently remove a project and cascade local state cleanup (DB foreign keys cascade in Supabase)
   const deleteProject = useCallback(
     async (id: string): Promise<boolean> => {
       const target = rawProjects.find((p) => p.id === id);
@@ -1405,6 +1504,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canDeleteProject, pushToast, rawProjects]
   );
 
+  // Create, update, and delete Risk register entries scoped to an editable parent project
   const createRisk = useCallback(
     async (input: RiskInput): Promise<boolean> => {
       const parent = assertProjectEdit(input.project_id);
@@ -1485,6 +1585,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canDeleteProject, pushToast, rawRisks]
   );
 
+  // Create, update, and delete Leadership Action items requiring executive decisions
   const createAction = useCallback(
     async (input: LeadershipActionInput): Promise<boolean> => {
       const parent = assertProjectEdit(input.project_id);
@@ -1567,6 +1668,146 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [canDeleteProject, pushToast, rawActions]
   );
 
+  // Insert or update monthly/termly department operational KPI metrics (auto-clamping department for non-Super Admins)
+  const upsertOperationalKpi = useCallback(
+    async (input: DepartmentOperationalKpiInput, id?: string): Promise<boolean> => {
+      if (!canCreateProject) {
+        pushToast({ type: 'error', title: 'Permission denied' });
+        return false;
+      }
+      const targetDept = isSuperAdmin ? input.department_id : departmentId ?? input.department_id;
+      const cleanInput = { ...input, department_id: targetDept };
+
+      if (!isSupabaseConfigured || !supabase) {
+        setRawOperationalKpis((curr) => {
+          if (id) {
+            return curr.map((k) => (k.id === id ? { ...k, ...cleanInput } : k));
+          }
+          const existing = curr.find(
+            (k) =>
+              k.department_id === cleanInput.department_id &&
+              k.campus === cleanInput.campus &&
+              k.metric_name.toLowerCase() === cleanInput.metric_name.toLowerCase() &&
+              k.period_month === cleanInput.period_month
+          );
+          if (existing) {
+            return curr.map((k) => (k.id === existing.id ? { ...k, ...cleanInput } : k));
+          }
+          return [
+            {
+              ...cleanInput,
+              id: `kpi-${Date.now()}`,
+              recorded_by: profile?.id ?? null,
+            },
+            ...curr,
+          ];
+        });
+        pushToast({ type: 'success', title: 'Operational KPI saved' });
+        return true;
+      }
+
+      if (id) {
+        const { data, error } = await supabase
+          .from('department_operational_kpis')
+          .update({ ...cleanInput, recorded_by: profile?.id ?? null })
+          .eq('id', id)
+          .select('*')
+          .single();
+        if (error) {
+          pushToast({ type: 'error', title: 'KPI update failed', message: error.message });
+          return false;
+        }
+        setRawOperationalKpis((curr) =>
+          curr.map((k) => (k.id === id ? (data as DepartmentOperationalKpi) : k))
+        );
+      } else {
+        const { data, error } = await supabase
+          .from('department_operational_kpis')
+          .upsert(
+            { ...cleanInput, recorded_by: profile?.id ?? null },
+            { onConflict: 'department_id,campus,metric_name,period_month' }
+          )
+          .select('*')
+          .single();
+        if (error) {
+          pushToast({ type: 'error', title: 'KPI save failed', message: error.message });
+          return false;
+        }
+        setRawOperationalKpis((curr) => {
+          const filtered = curr.filter((k) => k.id !== data.id);
+          return [data as DepartmentOperationalKpi, ...filtered];
+        });
+      }
+      pushToast({ type: 'success', title: 'Operational KPI saved' });
+      return true;
+    },
+    [canCreateProject, departmentId, isSuperAdmin, profile?.id, pushToast]
+  );
+
+  // Delete an operational KPI entry (requires project delete permission in target department)
+  const deleteOperationalKpi = useCallback(
+    async (id: string): Promise<boolean> => {
+      const existing = rawOperationalKpis.find((k) => k.id === id);
+      if (!existing || !canDeleteProject({ department_id: existing.department_id })) {
+        pushToast({ type: 'error', title: 'Permission denied' });
+        return false;
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        setRawOperationalKpis((curr) => curr.filter((k) => k.id !== id));
+        pushToast({ type: 'success', title: 'Operational KPI deleted' });
+        return true;
+      }
+      const { error } = await supabase
+        .from('department_operational_kpis')
+        .delete()
+        .eq('id', id);
+      if (error) {
+        pushToast({ type: 'error', title: 'Delete failed', message: error.message });
+        return false;
+      }
+      setRawOperationalKpis((curr) => curr.filter((k) => k.id !== id));
+      pushToast({ type: 'success', title: 'Operational KPI deleted' });
+      return true;
+    },
+    [canDeleteProject, pushToast, rawOperationalKpis]
+  );
+
+  // Persist current Enterprise and Department Health Score snapshots via Express service-role endpoint
+  const captureHealthSnapshot = useCallback(async (): Promise<boolean> => {
+    if (!isSuperAdmin) {
+      pushToast({ type: 'error', title: 'Super Admin access required' });
+      return false;
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      pushToast({ type: 'info', title: 'Snapshot refreshed in demo mode' });
+      return true;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/executive/snapshots`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session?.access_token}`,
+        },
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to capture snapshot.');
+      await refreshAll();
+      pushToast({
+        type: 'success',
+        title: 'Health snapshots captured',
+        message: `${json.capturedCount} snapshot(s) recorded.`,
+      });
+      return true;
+    } catch (err) {
+      pushToast({
+        type: 'error',
+        title: 'Snapshot capture failed',
+        message: err instanceof Error ? err.message : 'Server unreachable.',
+      });
+      return false;
+    }
+  }, [isSuperAdmin, pushToast, refreshAll, session?.access_token]);
+
   return (
     <PortfolioContext.Provider
       value={{
@@ -1579,6 +1820,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         risks: visibleRisks,
         actions: visibleActions,
         auditLogs,
+        strategicPillars,
+        operationalKpis: visibleOperationalKpis,
+        healthSnapshots,
         kpis,
         selectedDepartmentId,
         setSelectedDepartmentId,
@@ -1591,7 +1835,11 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         refreshAll,
         getDepartmentName,
         getCategoryName,
+        getPillarName,
         getProfileName,
+        upsertOperationalKpi,
+        deleteOperationalKpi,
+        captureHealthSnapshot,
         createCategory,
         createDepartment,
         updateDepartment,
@@ -1616,6 +1864,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 };
 
+// Hook enforcing PortfolioProvider ancestry for consuming components
 export function usePortfolio(): PortfolioContextValue {
   const ctx = useContext(PortfolioContext);
   if (!ctx) {

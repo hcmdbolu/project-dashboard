@@ -1,3 +1,4 @@
+// Grouped bar chart comparing each department's approved ceiling, project allocations, and actual spend
 import React, { useMemo } from 'react';
 import {
   Bar,
@@ -12,12 +13,14 @@ import {
 import { formatCurrency } from '../../lib/formatters';
 import { Department, DepartmentBudget, Project } from '../../types/portfolio';
 
+// Scoped departments, fiscal envelopes, and projects needed for financial rollup
 interface DepartmentBudgetChartProps {
   departments: Department[];
   budgets: DepartmentBudget[];
   projects: Project[];
 }
 
+// Three-series bar chart highlighting budget headroom vs. execution burn per department
 export const DepartmentBudgetChart: React.FC<DepartmentBudgetChartProps> = ({
   departments,
   budgets,
@@ -25,10 +28,12 @@ export const DepartmentBudgetChart: React.FC<DepartmentBudgetChartProps> = ({
 }) => {
   const data = useMemo(() => {
     return departments.map((dept) => {
+      // Sum approved fiscal budget envelopes for this department
       const ceiling = budgets
         .filter((b) => b.department_id === dept.id && b.status === 'Approved')
         .reduce((s, b) => s + Number(b.approved_amount || 0), 0);
 
+      // Sum project-level approved budgets and spent totals for this department
       const deptProjects = projects.filter((p) => p.department_id === dept.id);
       const allocated = deptProjects.reduce(
         (s, p) => s + Number(p.approved_budget || 0),

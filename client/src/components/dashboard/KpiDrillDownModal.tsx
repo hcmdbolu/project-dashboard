@@ -1,3 +1,4 @@
+// Executive KPI drill-down modal supporting search, campus filtering, CSV export, and print PDF
 import React, { useMemo, useState } from 'react';
 import { Download, Printer, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -28,6 +29,7 @@ import {
   SeverityBadge,
 } from '../ui/Badges';
 
+// Props supplied by ExecutiveDashboardPage when a KPI card or status pill is clicked
 interface KpiDrillDownModalProps {
   metric: KpiMetricKey | null;
   departments: Department[];
@@ -39,6 +41,7 @@ interface KpiDrillDownModalProps {
   onClose: () => void;
 }
 
+// Human-readable modal headings and descriptions keyed by KpiMetricKey
 const METRIC_META: Record<KpiMetricKey, { title: string; subtitle: string }> = {
   total_projects: {
     title: 'All Portfolio Initiatives',
@@ -94,6 +97,7 @@ const METRIC_META: Record<KpiMetricKey, { title: string; subtitle: string }> = {
   },
 };
 
+// Filterable, exportable modal presenting supporting records behind each dashboard KPI
 export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   metric,
   departments,
@@ -104,15 +108,18 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   getDepartmentName,
   onClose,
 }) => {
+  // Local modal search query and optional campus narrow-down filter
   const [search, setSearch] = useState('');
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
 
+  // Index projects by ID for joining risk and leadership action rows
   const projectMap = useMemo(() => {
     const map = new Map<string, Project>();
     projects.forEach((p) => map.set(p.id, p));
     return map;
   }, [projects]);
 
+  // Filter and sort projects by active metric, search text, campus, and descending priority score
   const filteredProjects = useMemo(() => {
     if (!metric) return [];
     const q = search.trim().toLowerCase();
@@ -146,6 +153,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       .sort((a, b) => b.priority_score - a.priority_score);
   }, [campusFilter, metric, projects, search]);
 
+  // Filter open risks when inspecting the open_risks KPI
   const filteredRisks = useMemo(() => {
     if (metric !== 'open_risks') return [];
     const q = search.trim().toLowerCase();
@@ -161,6 +169,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
     });
   }, [campusFilter, metric, projectMap, risks, search]);
 
+  // Filter non-closed leadership actions sorted chronologically when inspecting open_actions
   const filteredActions = useMemo(() => {
     if (metric !== 'open_actions') return [];
     const q = search.trim().toLowerCase();
@@ -178,6 +187,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       .sort((a, b) => a.due_date.localeCompare(b.due_date));
   }, [actions, campusFilter, metric, projectMap, search]);
 
+  // Build department-level ceiling vs. project allocation vs. actual spend summary rows
   const deptBudgetRows = useMemo(() => {
     return departments
       .map((dept) => {
@@ -202,6 +212,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       .filter((r) => r.budget || r.allocated > 0);
   }, [budgets, departments, projects]);
 
+  // Summarize approved budget, spent amount, and remaining balance per campus
   const campusBudgetBreakdown = useMemo(() => {
     return CAMPUSES.map((campus) => {
       const list = projects.filter((p) => p.campus === campus);
@@ -217,8 +228,10 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
     });
   }, [projects]);
 
+  // Do not render dialog backdrop until a KPI metric is selected
   if (!metric) return null;
 
+  // Budget KPIs display extra department-ceiling and campus-allocation summary tables above project rows
   const isBudgetMetric =
     metric === 'department_budget_ceiling' ||
     metric === 'allocated_budget' ||
@@ -226,6 +239,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
     metric === 'remaining_budget';
   const meta = METRIC_META[metric];
 
+  // Export the currently filtered modal view (risks, actions, or projects) as a downloadable CSV file
   const handleExportCsv = () => {
     const escape = (val: string | number | null | undefined) => {
       const s = String(val ?? '');

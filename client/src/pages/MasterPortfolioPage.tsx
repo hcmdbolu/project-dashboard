@@ -1,3 +1,4 @@
+// Master Project Portfolio tracker supporting multi-criteria filtering, inline updates, drawer preview, Excel import, and CSV export
 import React, { useMemo, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { ExcelImportModal } from '../components/portfolio/ExcelImportModal';
@@ -27,6 +28,7 @@ export const MasterPortfolioPage: React.FC = () => {
   const {
     departments,
     categories,
+    strategicPillars,
     profiles,
     budgets,
     projects,
@@ -45,6 +47,7 @@ export const MasterPortfolioPage: React.FC = () => {
     deleteProject,
   } = usePortfolio();
 
+  // Toolbar filter criteria and modal/drawer visibility state
   const [search, setSearch] = useState('');
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -60,6 +63,7 @@ export const MasterPortfolioPage: React.FC = () => {
 
   const isOwnerScoped = role === 'Project Owner';
 
+  // Collect distinct individual co-owners and department owners present in visible projects for dropdown filtering
   const ownerOptions = useMemo(() => {
     const map = new Map<string, string>();
     projects.forEach((p) => {
@@ -77,6 +81,7 @@ export const MasterPortfolioPage: React.FC = () => {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [projects]);
 
+  // Apply campus, category, RAG status, owner, and free-text filters across visible projects
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return projects.filter((p) => {
@@ -150,6 +155,7 @@ export const MasterPortfolioPage: React.FC = () => {
     }
   };
 
+  // Export currently filtered portfolio rows to a downloadable UTF-8 CSV file
   const handleExportCsv = () => {
     const headers = [
       'Project Code',
@@ -305,6 +311,7 @@ export const MasterPortfolioPage: React.FC = () => {
         initialProject={editingProject}
         departments={departments}
         categories={categories}
+        strategicPillars={strategicPillars}
         profiles={profiles}
         budgets={budgets}
         allProjects={allVisibleProjects}

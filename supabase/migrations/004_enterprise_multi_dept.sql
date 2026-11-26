@@ -3,7 +3,7 @@
 -- Run ONLY if upgrading an existing v2 database to multi-department v3.
 -- ============================================================================
 
--- 1. Add Anthony to campus_type enum
+-- 1. Add Anthony campus enum value for multi-campus GSL reporting
 ALTER TYPE public.campus_type ADD VALUE IF NOT EXISTS 'Anthony';
 
 -- 2. Add budget_status_type enum
@@ -32,7 +32,7 @@ INSERT INTO public.departments (id, name, code, description) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000004', 'Facilities', 'FAC', 'Capital Works, Campus Grounds, Power Infrastructure & Security Upgrades')
 ON CONFLICT (code) DO NOTHING;
 
--- 4. Upgrade app_role enum to 5 roles
+-- 4. Upgrade app_role enum to 5 roles and migrate legacy Admin -> Super Admin cleanly
 ALTER TYPE public.app_role RENAME TO app_role_v2;
 CREATE TYPE public.app_role AS ENUM (
   'Super Admin',
@@ -80,7 +80,7 @@ INSERT INTO public.categories (name, department_id) VALUES
   ('Facility Maintenance', NULL)
 ON CONFLICT DO NOTHING;
 
--- 6. Department Budgets & Audit Logs
+-- 6. Department Budgets (approval workflow ceilings) & Field-Level Audit Logs
 CREATE TABLE IF NOT EXISTS public.department_budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   department_id uuid NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
@@ -624,7 +624,7 @@ CREATE POLICY "Only Super Admin deletes department budgets"
   USING (public.current_user_role() = 'Super Admin');
 
 
--- 11. Required Schema, Table, Sequence & Function Grants (enforced by RLS above)
+-- 11. Required Schema, Table, Sequence & Function Grants (grants table access while RLS filters every row)
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;

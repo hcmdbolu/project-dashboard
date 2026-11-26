@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { getSupabaseAdmin, getSupabaseAuthClient } from '../lib/supabaseAdmin.js';
 
+// Standardized 5-tier RBAC roles across database, Express API, and React UI
 export type AppRole =
   | 'Super Admin'
   | 'Executive'
@@ -8,6 +9,7 @@ export type AppRole =
   | 'Project Manager'
   | 'Project Owner';
 
+// Hydrated caller identity attached to req.user after authentication
 export interface AuthenticatedUser {
   id: string;
   email: string;
@@ -17,6 +19,7 @@ export interface AuthenticatedUser {
   campus: string;
 }
 
+// Extend Express Request type globally so route handlers can read req.user safely
 declare global {
   namespace Express {
     interface Request {
@@ -25,12 +28,14 @@ declare global {
   }
 }
 
+// Verifies the Supabase Bearer JWT and resolves the caller's role & department from public.profiles
 export async function authenticate(
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
+    // Reject requests missing a standard Bearer authorization header
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       res.status(401).json({ error: 'Missing or invalid Authorization header.' });
@@ -43,6 +48,7 @@ export async function authenticate(
       return;
     }
 
+    // Validate JWT signature and expiry directly against Supabase Auth
     const supabaseAuth = getSupabaseAuthClient();
     const { data: userData, error: userError } = await supabaseAuth.auth.getUser(token);
 
@@ -51,6 +57,7 @@ export async function authenticate(
       return;
     }
 
+    // Load authoritative role and department assignment from PostgreSQL profiles table
     const supabaseAdmin = getSupabaseAdmin();
     const { data: profile, error: profileError } = await supabaseAdmin
       .from('profiles')
@@ -63,6 +70,7 @@ export async function authenticate(
       return;
     }
 
+    // Attach verified identity to req.user for downstream route authorization
     req.user = {
       id: profile.id,
       email: profile.email,
@@ -78,6 +86,7 @@ export async function authenticate(
   }
 }
 
+// Express middleware factory enforcing that req.user.role belongs to allowedRoles
 export function requireRole(allowedRoles: AppRole[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {

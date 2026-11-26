@@ -1,3 +1,4 @@
+// Full initiative charter view with financials, benefit realization KPIs, inline risk/action forms, and audit log timeline
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -47,6 +48,7 @@ export const ProjectDetailPage: React.FC = () => {
   const {
     departments,
     categories,
+    strategicPillars,
     profiles,
     budgets,
     projects,
@@ -68,6 +70,7 @@ export const ProjectDetailPage: React.FC = () => {
     deleteAction,
   } = usePortfolio();
 
+  // Resolve target project by URL :id and slice its linked risks, leadership actions, and audit history
   const project = useMemo(
     () => projects.find((p) => p.id === id) ?? null,
     [projects, id]
@@ -124,6 +127,7 @@ export const ProjectDetailPage: React.FC = () => {
     impact_if_delayed: '',
   });
 
+  // Render access-restricted empty state when project is deleted or outside caller's RBAC scope
   if (!project) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
@@ -154,6 +158,7 @@ export const ProjectDetailPage: React.FC = () => {
       ? Math.round((project.actual_spend / project.approved_budget) * 100)
       : 0;
 
+  // Execute confirmed deletion for the project itself (navigating back to list) or an individual risk/action
   const handleConfirmAction = async () => {
     if (!confirmTarget) return;
     setConfirmBusy(true);
@@ -345,10 +350,30 @@ export const ProjectDetailPage: React.FC = () => {
               </p>
             </div>
             <div className="rounded-xl bg-slate-50 p-3.5">
-              <p className="font-semibold text-slate-700">Savings / Efficiency</p>
+              <p className="font-semibold text-slate-700">Savings &amp; Outcome Realization</p>
               <p className="mt-1 text-slate-600">
                 {project.savings_efficiency || 'Not documented'}
               </p>
+              <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-gsl-800 ring-1 ring-slate-200">
+                  Pillar: {project.pillar_name || 'Unaligned'}
+                </span>
+                <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-slate-200">
+                  Realization: {project.benefit_realization_status || 'Pending'}
+                </span>
+                {Number(project.verified_savings_ngn || 0) > 0 && (
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                    Verified Savings: {formatCurrency(Number(project.verified_savings_ngn))}
+                  </span>
+                )}
+              </div>
+              {project.target_kpi_name && (
+                <p className="mt-1.5 text-[11px] text-slate-600">
+                  Outcome KPI: <strong>{project.target_kpi_name}</strong> (Baseline:{' '}
+                  {project.baseline_value ?? 0} → Target: {project.target_value ?? 100} • Actual:{' '}
+                  {project.actual_outcome_value ?? 0})
+                </p>
+              )}
             </div>
           </div>
 
@@ -839,6 +864,7 @@ export const ProjectDetailPage: React.FC = () => {
         initialProject={project}
         departments={departments}
         categories={categories}
+        strategicPillars={strategicPillars}
         profiles={profiles}
         budgets={budgets}
         allProjects={allVisibleProjects}

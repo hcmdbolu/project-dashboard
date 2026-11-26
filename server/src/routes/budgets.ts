@@ -5,6 +5,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
+// Zod schema for Department Admin / Super Admin budget ceiling proposals
 const upsertBudgetSchema = z.object({
   department_id: z.string().uuid(),
   fiscal_period: z.string().min(3).max(60),
@@ -13,14 +14,17 @@ const upsertBudgetSchema = z.object({
   review_notes: z.string().max(500).default(''),
 });
 
+// Zod schema for Super Admin approving or rejecting a budget proposal
 const reviewBudgetSchema = z.object({
   status: z.enum(['Approved', 'Rejected']),
   approved_amount: z.number().min(0),
   review_notes: z.string().max(500).default(''),
 });
 
+// Require authentication on all budget endpoints
 router.use(authenticate);
 
+// GET /api/budgets — returns budgets scoped by role (org-wide sees all; dept roles see own dept)
 router.get('/', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
@@ -45,6 +49,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+// POST /api/budgets — creates or updates a Draft / Pending Approval department budget proposal
 router.post(
   '/',
   requireRole(['Super Admin', 'Department Admin']),
@@ -56,6 +61,7 @@ router.post(
         return;
       }
 
+      // Lock Department Admin proposals strictly to their own department_id
       const departmentId =
         req.user?.role === 'Department Admin'
           ? req.user.departmentId
@@ -91,6 +97,7 @@ router.post(
   }
 );
 
+// PATCH /api/budgets/:id/review — Super Admin approves (sets ceiling) or rejects a proposal
 router.patch(
   '/:id/review',
   requireRole(['Super Admin']),
@@ -107,6 +114,7 @@ router.patch(
         .from('department_budgets')
         .update({
           status: parsed.data.status,
+          // Reset approved_amount to 0 when rejected
           approved_amount:
             parsed.data.status === 'Approved' ? parsed.data.approved_amount : 0,
           approved_by: req.user?.id,

@@ -1,5 +1,7 @@
+// Application layout shell with responsive RBAC navigation sidebar, sticky header, Demo Mode switcher, and footer
 import React, { useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Building2,
   FileBarChart2,
@@ -21,16 +23,19 @@ import { DepartmentBadge, RoleBadge } from '../ui/Badges';
 import { GslLogo } from '../ui/GslLogo';
 import { ToastContainer } from '../ui/ToastContainer';
 
+// Route-to-header title mapping displayed inside the sticky top bar
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Executive Portfolio Dashboard',
   '/projects': 'Master Portfolio Tracker',
   '/governance': 'Risks & Leadership Action Register',
+  '/operations': 'Department Operational KPIs',
   '/budgets': 'Department Budget Approvals',
   '/reports': 'Reports & Board Pack',
   '/admin/users': 'User Management (RBAC)',
   '/admin/departments': 'Departments Management',
 };
 
+// Main authenticated page frame wrapping nested React Router outlet views
 export const AppShell: React.FC = () => {
   const {
     profile,
@@ -50,24 +55,31 @@ export const AppShell: React.FC = () => {
     activeDepartment,
     getDepartmentName,
   } = usePortfolio();
+  // Mobile drawer open/close toggle
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
 
+  // Resolve header page title, falling back to detail title for dynamic /projects/:id URLs
   const currentTitle =
     PAGE_TITLES[location.pathname] ??
     (location.pathname.startsWith('/projects/')
       ? 'Project Charter & Audit Trail'
       : 'GSL Enterprise Portfolio');
 
+  // Human-readable department labels for user badge and header subtitle
   const userDeptName = departmentId ? getDepartmentName(departmentId) : 'All Departments';
   const activeScopeName = activeDepartment
     ? `${activeDepartment.name} Department`
     : 'All Departments';
 
+  // Assemble role-filtered navigation links rendered in desktop and mobile sidebars
   const navItems = [
     { to: '/dashboard', label: 'Executive Dashboard', icon: LayoutDashboard },
     { to: '/projects', label: 'Master Portfolio', icon: FolderKanban },
     { to: '/governance', label: 'Risks & Actions', icon: AlertTriangle },
+    ...(role !== 'Project Owner'
+      ? [{ to: '/operations', label: 'Operational KPIs', icon: Activity }]
+      : []),
     ...(canViewBudgets
       ? [{ to: '/budgets', label: 'Department Budgets', icon: PiggyBank }]
       : []),
@@ -82,6 +94,7 @@ export const AppShell: React.FC = () => {
       : []),
   ];
 
+  // Shared sidebar subtree reused between desktop sticky column and mobile slide-over drawer
   const SidebarContent = (
     <div className="flex h-full flex-col bg-gsl-700 text-white">
       <div className="flex items-center gap-3 border-b border-gsl-600/70 px-5 py-5">

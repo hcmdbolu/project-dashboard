@@ -3,7 +3,7 @@
 -- Multi-Department + 5-Role RBAC + Dynamic Categories + Budgets + Audit Logs
 -- ============================================================================
 
--- 1. Domain Enums
+-- 1. Domain Enums (campus locations, statuses, governance levels, and 5 RBAC roles)
 CREATE TYPE public.campus_type AS ENUM (
   'Lekki',
   'Ikoyi',
@@ -101,6 +101,7 @@ CREATE TABLE public.categories (
   UNIQUE (name, department_id)
 );
 
+-- Enforce case-insensitive uniqueness for global (department-independent) category names
 CREATE UNIQUE INDEX idx_categories_global_name
   ON public.categories (lower(name))
   WHERE department_id IS NULL;
@@ -241,7 +242,7 @@ CREATE TABLE public.audit_logs (
   changed_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 10. Indexes
+-- 10. Performance & Foreign-Key Lookup Indexes (keeps RLS filters and dashboard sorts fast)
 CREATE INDEX idx_profiles_role ON public.profiles (role);
 CREATE INDEX idx_profiles_department_id ON public.profiles (department_id);
 CREATE INDEX idx_budgets_department_id ON public.department_budgets (department_id);
@@ -262,7 +263,7 @@ CREATE INDEX idx_actions_project_id ON public.leadership_actions (project_id);
 CREATE INDEX idx_actions_department_id ON public.leadership_actions (department_id);
 CREATE INDEX idx_audit_logs_project_id ON public.audit_logs (project_id, changed_at DESC);
 
--- 11. Triggers & Automation Functions
+-- 11. Triggers & Automation Functions (auto timestamps, project codes, dept sync, and audit logs)
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -408,6 +409,7 @@ CREATE TRIGGER trg_projects_audit
   AFTER UPDATE ON public.projects
   FOR EACH ROW EXECUTE FUNCTION public.log_project_audit_changes();
 
+-- Record individual user co-owner additions/removals into project audit_logs
 CREATE OR REPLACE FUNCTION public.log_project_co_owner_changes()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -442,6 +444,7 @@ BEGIN
 END;
 $$;
 
+-- Record department-wide view ownership changes into project audit_logs
 CREATE OR REPLACE FUNCTION public.log_project_dept_owner_changes()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -509,7 +512,7 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
--- 12. RBAC Helper Functions
+-- 12. RBAC Helper Functions (SECURITY DEFINER avoids infinite recursion when querying profiles/junction tables inside RLS)
 CREATE OR REPLACE FUNCTION public.current_user_role()
 RETURNS public.app_role
 LANGUAGE sql
@@ -865,7 +868,7 @@ CREATE POLICY "Role-scoped audit log reads"
   ON public.audit_logs FOR SELECT TO authenticated
   USING (public.can_view_project(project_id));
 
--- 14. Enable Supabase Realtime
+-- 14. Enable Supabase Realtime (broadcasts live table mutations to signed-in browsers)
 ALTER PUBLICATION supabase_realtime ADD TABLE
   public.departments,
   public.categories,
@@ -877,7 +880,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE
   public.leadership_actions;
 
 
--- 15. Required Schema, Table, Sequence & Function Grants (enforced by RLS above)
+-- 15. Required Schema, Table, Sequence & Function Grants (PostgreSQL privilege grants paired with RLS enforcement)
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;

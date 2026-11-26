@@ -1,3 +1,4 @@
+// Printable COO Executive Board Pack & CSV report generator combining Health Score, Focus Queue, and financial rollups
 import React, { useMemo, useState } from 'react';
 import {
   Building2,
@@ -19,6 +20,11 @@ import { GslLogo } from '../components/ui/GslLogo';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
+  computeEnterpriseHealthScore,
+  computeLeadershipFocusQueue,
+  getHealthBandStyle,
+} from '../lib/executiveMetrics';
+import {
   CAMPUSES,
   computePortfolioKpis,
   formatCurrency,
@@ -36,6 +42,8 @@ export const ReportsPage: React.FC = () => {
     projects,
     risks,
     actions,
+    operationalKpis,
+    healthSnapshots,
     selectedDepartmentId,
     setSelectedDepartmentId,
     activeDepartment,
@@ -43,6 +51,7 @@ export const ReportsPage: React.FC = () => {
   } = usePortfolio();
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
 
+  // Apply optional campus filter across visible projects and build lookup set for child risks/actions
   const scopedProjects = useMemo(() => {
     if (campusFilter === 'ALL') return projects;
     return projects.filter(
@@ -90,6 +99,41 @@ export const ReportsPage: React.FC = () => {
     [scopedProjects, scopedRisks, scopedActions, scopedBudgets]
   );
 
+  // Compute Health Score and prioritized Leadership Focus Queue matching active department/campus filters
+  const reportHealth = useMemo(
+    () =>
+      computeEnterpriseHealthScore({
+        projects: scopedProjects,
+        risks: risks.filter((r) => scopedIds.has(r.project_id)),
+        actions: actions.filter((a) => scopedIds.has(a.project_id)),
+        budgets: scopedBudgets,
+        operationalKpis,
+        snapshots: healthSnapshots,
+        departmentId: activeDepartment?.id ?? null,
+      }),
+    [
+      actions,
+      activeDepartment?.id,
+      healthSnapshots,
+      operationalKpis,
+      risks,
+      scopedBudgets,
+      scopedIds,
+      scopedProjects,
+    ]
+  );
+
+  const reportFocus = useMemo(
+    () =>
+      computeLeadershipFocusQueue({
+        projects: scopedProjects,
+        risks: risks.filter((r) => scopedIds.has(r.project_id)),
+        actions: actions.filter((a) => scopedIds.has(a.project_id)),
+      }),
+    [actions, risks, scopedIds, scopedProjects]
+  );
+
+  // Summarize portfolio allocation vs. spend across each Greensprings campus and operating department
   const campusFinancials = useMemo(() => {
     return CAMPUSES.map((campus) => {
       const items = projects.filter((p) => p.campus === campus);
@@ -127,6 +171,7 @@ export const ReportsPage: React.FC = () => {
     });
   }, [departments, activeDepartment, scopedProjects, budgets]);
 
+  // Trigger browser print dialog using print-friendly CSS rules, or export a full board CSV snapshot
   const handlePrint = () => {
     window.print();
   };
@@ -276,6 +321,62 @@ export const ReportsPage: React.FC = () => {
               Review Date: {GOVERNANCE_META.reviewDate}
             </p>
             <p>Governance Owner: {GOVERNANCE_META.owner}</p>
+          </div>
+        </div>
+
+        {/* 1-Page COO Executive Outcome Brief */}
+        <div className="rounded-xl border border-gsl-200 bg-gsl-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gsl-700">
+                COO Executive Outcome Brief
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="text-2xl font-extrabold text-slate-900">
+                  {reportHealth.overallScore}%
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                    getHealthBandStyle(reportHealth.status).pill
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      getHealthBandStyle(reportHealth.status).dot
+                    }`}
+                  />
+                  {reportHealth.status}
+                </span>
+                {reportHealth.trendDelta !== null && (
+                  <span className="text-xs font-semibold text-slate-600">
+                    ({reportHealth.trendDelta >= 0 ? '+' : ''}
+                    {reportHealth.trendDelta}% vs prior snapshot)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="text-right text-xs">
+              <p className="text-slate-500">Capital Blocked by Decisions / Critical Risks</p>
+              <p className="text-base font-bold text-amber-800">
+                {formatCurrency(reportFocus.blockedCapitalNgn)} ({reportFocus.blockedProjectCount}{' '}
+                project{reportFocus.blockedProjectCount === 1 ? '' : 's'})
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {reportHealth.pillars.map((pillar) => (
+              <div
+                key={pillar.key}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+              >
+                <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  {pillar.label} ({pillar.weightLabel})
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-slate-900">{pillar.score}%</p>
+              </div>
+            ))}
           </div>
         </div>
 

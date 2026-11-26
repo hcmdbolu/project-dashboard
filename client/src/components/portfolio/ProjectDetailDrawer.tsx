@@ -1,3 +1,4 @@
+// Slide-over inspection drawer summarizing financials, ownership, outcomes, risks, and actions for one project
 import React, { useMemo } from 'react';
 import { ExternalLink, Pencil, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -14,6 +15,7 @@ import {
   SeverityBadge,
 } from '../ui/Badges';
 
+// Drawer props with selected project record and linked governance items
 interface ProjectDetailDrawerProps {
   project: Project | null;
   risks: Risk[];
@@ -24,6 +26,7 @@ interface ProjectDetailDrawerProps {
   onEditFull: (project: Project) => void;
 }
 
+// Right-aligned drawer panel allowing quick charter inspection before opening full editor or page
 export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   project,
   risks,
@@ -33,6 +36,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   onClose,
   onEditFull,
 }) => {
+  // Filter governance registers down to records referencing the open project
   const linkedRisks = useMemo(
     () => (project ? risks.filter((r) => r.project_id === project.id) : []),
     [project, risks]
@@ -43,8 +47,10 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     [actions, project]
   );
 
+  // Stay unmounted when no project is selected
   if (!project) return null;
 
+  // Remaining unspent funds (negative means spend exceeds approved allocation)
   const remaining = project.approved_budget - project.actual_spend;
 
   return (

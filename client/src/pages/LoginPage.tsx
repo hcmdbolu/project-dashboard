@@ -1,3 +1,4 @@
+// Authentication gateway handling Supabase email/password sign-in and Executive self-registration
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
@@ -5,8 +6,10 @@ import { GslLogo } from '../components/ui/GslLogo';
 import { useAuth } from '../context/AuthContext';
 import { GOVERNANCE_META } from '../lib/formatters';
 
+// Render GSL login/signup form, automatically redirecting authenticated or demo-mode sessions
 export const LoginPage: React.FC = () => {
   const { session, isDemoMode, signIn, signUp } = useAuth();
+  // Local toggle between Sign In and Create Account views
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,10 +19,12 @@ export const LoginPage: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Skip login screen immediately in Demo Mode or when a valid Supabase session is active
   if (isDemoMode || session) {
     return <Navigate to="/dashboard" replace />;
   }
 
+  // Validate non-empty credentials and dispatch either Supabase password login or registration
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);

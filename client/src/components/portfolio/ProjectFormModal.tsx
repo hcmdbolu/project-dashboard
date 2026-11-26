@@ -1,6 +1,8 @@
+// Create/Edit Project modal capturing schedule, multi-owner assignments, executive KPIs, priority weights, and budgets
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Plus, X } from 'lucide-react';
 import {
+  BENEFIT_REALIZATION_STATUSES,
   CAMPUSES,
   computePriorityScore,
   formatCurrency,
@@ -10,6 +12,7 @@ import {
   SCHEDULE_STATUSES,
 } from '../../lib/formatters';
 import {
+  BenefitRealizationStatus,
   Campus,
   CategoryItem,
   Department,
@@ -20,13 +23,16 @@ import {
   ProjectInput,
   RagStatus,
   ScheduleStatus,
+  StrategicPillar,
 } from '../../types/portfolio';
 
+// Modal configuration, reference data lists, RBAC guards, and async create/update callbacks
 interface ProjectFormModalProps {
   open: boolean;
   initialProject?: Project | null;
   departments: Department[];
   categories: CategoryItem[];
+  strategicPillars?: StrategicPillar[];
   profiles: Profile[];
   budgets: DepartmentBudget[];
   allProjects: Project[];
@@ -46,6 +52,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   initialProject,
   departments,
   categories,
+  strategicPillars = [],
   profiles,
   budgets,
   allProjects,
@@ -59,6 +66,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   const defaultDeptId =
     lockedDepartmentId || departments[0]?.id || '';
 
+  // Construct a clean ProjectInput template seeded with the user's locked or first department
   const buildEmpty = (): ProjectInput => ({
     department_id: defaultDeptId,
     category_id: categories[0]?.id ?? null,
@@ -73,12 +81,20 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     problem_solved: '',
     expected_benefit: '',
     savings_efficiency: '',
+    start_date: new Date().toISOString().slice(0, 10),
     percent_complete: 0,
     schedule_status: 'Not Started',
     rag_status: 'Green',
     next_milestone: '',
     milestone_due_date: new Date().toISOString().slice(0, 10),
     target_end_date: new Date().toISOString().slice(0, 10),
+    pillar_id: strategicPillars[0]?.id ?? null,
+    target_kpi_name: '',
+    baseline_value: 0,
+    target_value: 100,
+    actual_outcome_value: 0,
+    verified_savings_ngn: 0,
+    benefit_realization_status: 'Pending',
     business_impact: 4.0,
     risk_level: 3.5,
     urgency: 3.5,
@@ -88,6 +104,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     procurement_status: 'Not Started',
   });
 
+  // Form state, inline owner search text, custom category adder toggle, and submission flags
   const [form, setForm] = useState<ProjectInput>(buildEmpty);
   const [ownerSearch, setOwnerSearch] = useState('');
   const [addingCat, setAddingCat] = useState(false);
@@ -95,6 +112,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Re-initialize form values whenever modal opens or target initialProject changes
   useEffect(() => {
     setValidationError(null);
     setAddingCat(false);
@@ -121,6 +139,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         problem_solved: initialProject.problem_solved,
         expected_benefit: initialProject.expected_benefit,
         savings_efficiency: initialProject.savings_efficiency,
+        start_date: initialProject.start_date || new Date().toISOString().slice(0, 10),
         percent_complete: initialProject.percent_complete,
         schedule_status: initialProject.schedule_status,
         rag_status: initialProject.rag_status,
@@ -128,6 +147,14 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         milestone_due_date:
           initialProject.milestone_due_date || initialProject.target_end_date,
         target_end_date: initialProject.target_end_date,
+        pillar_id: initialProject.pillar_id ?? strategicPillars[0]?.id ?? null,
+        target_kpi_name: initialProject.target_kpi_name ?? '',
+        baseline_value: Number(initialProject.baseline_value ?? 0),
+        target_value: Number(initialProject.target_value ?? 100),
+        actual_outcome_value: Number(initialProject.actual_outcome_value ?? 0),
+        verified_savings_ngn: Number(initialProject.verified_savings_ngn ?? 0),
+        benefit_realization_status:
+          initialProject.benefit_realization_status ?? 'Pending',
         business_impact: initialProject.business_impact,
         risk_level: initialProject.risk_level,
         urgency: initialProject.urgency,
@@ -169,6 +196,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     );
   }, [form.department_id, form.owner_department_ids, profiles]);
 
+  // Filter owner picker options by typed name, email, or role
   const filteredEligibleOwners = useMemo(() => {
     const q = ownerSearch.trim().toLowerCase();
     if (!q) return eligibleOwners;
@@ -180,6 +208,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     );
   }, [eligibleOwners, ownerSearch]);
 
+  // Scope category dropdown to global categories plus categories belonging to the chosen department
   const availableCategories = useMemo(() => {
     return categories.filter(
       (c) => c.department_id === null || c.department_id === form.department_id
@@ -212,6 +241,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
 
   if (!open) return null;
 
+  // Compute live weighted priority score preview (1.00 - 5.00) while sliders/inputs change
   const computedPriority = computePriorityScore(
     form.business_impact,
     form.risk_level,
@@ -219,6 +249,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     form.strategic_importance
   );
 
+  // Create and immediately select a custom category inline without leaving the project modal
   const handleSaveCategory = async () => {
     if (!newCatName.trim()) return;
     const created = await onCreateCategory(newCatName.trim(), form.department_id || null);
@@ -229,6 +260,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     }
   };
 
+  // Validate required department & named accountability fields before persisting project changes
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
@@ -925,6 +957,143 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 pt-2 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  value={form.start_date || ''}
+                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Strategic Pillar
+                </label>
+                <select
+                  value={form.pillar_id ?? ''}
+                  onChange={(e) =>
+                    setForm({ ...form, pillar_id: e.target.value || null })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                >
+                  <option value="">Unaligned</option>
+                  {strategicPillars.map((pil) => (
+                    <option key={pil.id} value={pil.id}>
+                      {pil.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Benefit Realization
+                </label>
+                <select
+                  value={form.benefit_realization_status ?? 'Pending'}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      benefit_realization_status: e.target.value as BenefitRealizationStatus,
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                >
+                  {BENEFIT_REALIZATION_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Target Outcome KPI Name
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Wi-Fi Exam Uptime %"
+                  value={form.target_kpi_name ?? ''}
+                  onChange={(e) =>
+                    setForm({ ...form, target_kpi_name: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Baseline
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={form.baseline_value ?? 0}
+                  onChange={(e) =>
+                    setForm({ ...form, baseline_value: Number(e.target.value) })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Target
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={form.target_value ?? 100}
+                  onChange={(e) =>
+                    setForm({ ...form, target_value: Number(e.target.value) })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Actual Outcome
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={form.actual_outcome_value ?? 0}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      actual_outcome_value: Number(e.target.value),
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="max-w-xs">
+              <label className="block text-xs font-semibold text-slate-700">
+                Verified Savings Realized (₦ exact)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={form.verified_savings_ngn ?? 0}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    verified_savings_ngn: Number(e.target.value),
+                  })
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-gsl-600 focus:outline-none"
+              />
             </div>
           </section>
 

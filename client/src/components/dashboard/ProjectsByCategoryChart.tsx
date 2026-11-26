@@ -1,3 +1,4 @@
+// Horizontal bar chart grouping portfolio projects by strategic category
 import React, { useMemo } from 'react';
 import {
   Bar,
@@ -10,19 +11,23 @@ import {
 } from 'recharts';
 import { Project } from '../../types/portfolio';
 
+// Scoped projects passed from the executive dashboard
 interface ProjectsByCategoryChartProps {
   projects: Project[];
 }
 
+// Sorted horizontal bar chart showing highest-volume project categories first
 export const ProjectsByCategoryChart: React.FC<ProjectsByCategoryChartProps> = ({
   projects,
 }) => {
   const data = useMemo(() => {
     const counts = new Map<string, number>();
+    // Count initiatives per category string, defaulting blanks to Uncategorized
     projects.forEach((p) => {
       const cat = p.category || 'Uncategorized';
       counts.set(cat, (counts.get(cat) ?? 0) + 1);
     });
+    // Sort descending so dominant strategic tracks sit at the top
     return Array.from(counts.entries())
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count);

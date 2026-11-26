@@ -3,7 +3,7 @@
 -- Run this ONLY if upgrading an existing v1 database instead of a fresh setup.
 -- ============================================================================
 
--- 1. Add schedule_status_type enum
+-- 1. Add schedule_status_type enum only if upgrading from a pre-v2 schema without it
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'schedule_status_type') THEN
@@ -16,7 +16,7 @@ BEGIN
   END IF;
 END $$;
 
--- 2. Upgrade app_role enum to 4 title-case roles
+-- 2. Recreate app_role enum with title-case role names and cast existing profile roles cleanly
 ALTER TYPE public.app_role RENAME TO app_role_v1;
 CREATE TYPE public.app_role AS ENUM (
   'Executive',
@@ -41,7 +41,7 @@ ALTER TABLE public.profiles
 ALTER TABLE public.profiles ALTER COLUMN role SET DEFAULT 'Executive';
 DROP TYPE public.app_role_v1 CASCADE;
 
--- 3. Align projects columns & weighted priority_score
+-- 3. Align v1 project column names to canonical snake_case schema and add stored weighted priority_score
 ALTER TABLE public.projects RENAME COLUMN project_id TO project_code;
 ALTER TABLE public.projects RENAME COLUMN business_owner TO business_owner_name;
 ALTER TABLE public.projects RENAME COLUMN project_manager TO project_manager_name;
@@ -69,13 +69,13 @@ ALTER TABLE public.projects
     )::numeric, 2)
   ) STORED;
 
--- 4. Align risks columns
+-- 4. Standardize risk owner column name and add mitigation tracking fields
 ALTER TABLE public.risks RENAME COLUMN owner TO risk_owner;
 ALTER TABLE public.risks
   ADD COLUMN IF NOT EXISTS mitigation_plan text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS target_date date;
 
--- 5. Recreate helper, trigger & 4-role RLS policies
+-- 5. Rebuild signup trigger, role-lookup helper, and v2 row-level security policies across portfolio tables
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger
 LANGUAGE plpgsql

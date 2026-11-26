@@ -1,14 +1,17 @@
+// Executive dashboard table surfacing up to five active Critical and High risks
 import React, { useMemo } from 'react';
 import { ArrowUpRight, ShieldAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Project, Risk } from '../../types/portfolio';
 import { RiskStatusBadge, SeverityBadge } from '../ui/Badges';
 
+// Scoped risks and projects used to resolve project codes and names per risk row
 interface TopRisksTableProps {
   risks: Risk[];
   projects: Project[];
 }
 
+// Numeric priority ordering ensuring Critical risks always sort ahead of High
 const SEVERITY_RANK: Record<Risk['severity'], number> = {
   Critical: 1,
   High: 2,
@@ -16,13 +19,16 @@ const SEVERITY_RANK: Record<Risk['severity'], number> = {
   Low: 4,
 };
 
+// Filtered summary table linking directly to affected project detail pages and the full register
 export const TopRisksTable: React.FC<TopRisksTableProps> = ({ risks, projects }) => {
+  // Index projects by ID for O(1) lookup while rendering rows
   const projectMap = useMemo(() => {
     const map = new Map<string, Project>();
     projects.forEach((p) => map.set(p.id, p));
     return map;
   }, [projects]);
 
+  // Select top 5 non-closed Critical/High risks ordered by severity
   const topRisks = useMemo(() => {
     return risks
       .filter(

@@ -1,15 +1,19 @@
+/* Inject Tailwind base reset, component classes, and utility classes */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Global page canvas and text defaults */
 @layer base {
   body {
     @apply bg-slate-50 text-slate-900;
   }
 }
 
+/* Print / Save-as-PDF overrides for Board Pack & KPI Drill-Down exports */
 @media print {
   @page {
+    /* Print wide portfolio tables cleanly in landscape orientation */
     size: A4 landscape;
     margin: 12mm;
   }
@@ -19,14 +23,17 @@
     color: #0f172a !important;
   }
 
+  /* Hide interactive navigation, toolbars, and action buttons in PDFs */
   .no-print {
     display: none !important;
   }
 
+  /* Reveal print-only headings/footers when printing */
   .print-only {
     display: block !important;
   }
 
+  /* Keep cards and summary blocks from splitting awkwardly across pages */
   .print-break-inside-avoid {
     break-inside: avoid;
   }

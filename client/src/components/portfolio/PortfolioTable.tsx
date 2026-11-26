@@ -1,3 +1,4 @@
+// Sortable Master Portfolio table with inline completion/RAG editing and ownership badges
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -23,6 +24,7 @@ import {
 import { InlinePercentEditor } from './InlinePercentEditor';
 import { InlineRagSelect } from './InlineRagSelect';
 
+// Sortable column keys supported by the table header controls
 type SortField =
   | 'project_code'
   | 'name'
@@ -31,6 +33,7 @@ type SortField =
   | 'approved_budget'
   | 'target_end_date';
 
+// Table props including RBAC row-permission checkers and inline/drawer/modal handlers
 interface PortfolioTableProps {
   projects: Project[];
   canEditRow: (project: Project) => boolean;
@@ -59,9 +62,11 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
   onEditProject,
   onDeleteProject,
 }) => {
+  // Track active sort column and ascending/descending direction
   const [sortField, setSortField] = useState<SortField>('priority_score');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
 
+  // Reverse direction on repeat click, or default ascending for text/date columns
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
       setSortAsc((prev) => !prev);
@@ -73,6 +78,7 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
     }
   };
 
+  // Produce a sorted copy of filtered projects for rendering
   const sortedProjects = useMemo(() => {
     return [...projects].sort((a, b) => {
       const av = a[sortField];
@@ -143,6 +149,7 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
               </tr>
             ) : (
               sortedProjects.map((project) => {
+                // Evaluate row-level write/delete access and viewer ownership flags
                 const editable = canEditRow(project);
                 const deletable = canDeleteRow(project);
                 const isOwnProject =

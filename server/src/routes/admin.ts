@@ -5,6 +5,7 @@ import { AppRole, authenticate, requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
+// All 5 RBAC roles assignable by Super Admin
 const allRolesEnum = z.enum([
   'Super Admin',
   'Executive',
@@ -12,9 +13,11 @@ const allRolesEnum = z.enum([
   'Project Manager',
   'Project Owner',
 ]);
+// Subset of roles that a Department Admin is permitted to assign within their own department
 const deptAllowedRoles: AppRole[] = ['Department Admin', 'Project Manager', 'Project Owner'];
 const campusEnum = z.enum(['Lekki', 'Ikoyi', 'Anthos', 'Anthony', 'All Campuses']);
 
+// Zod validation schema for creating a new staff Auth user + profile
 const createUserSchema = z.object({
   full_name: z.string().min(2).max(120),
   email: z.string().email(),
@@ -24,15 +27,18 @@ const createUserSchema = z.object({
   campus: campusEnum.default('All Campuses'),
 });
 
+// Zod validation schema for updating a user's role, department, or campus
 const updateRoleSchema = z.object({
   role: allRolesEnum,
   department_id: z.string().uuid().nullable().optional(),
   campus: campusEnum.optional(),
 });
 
+// Every /api/admin route requires valid JWT and Super Admin or Department Admin role
 router.use(authenticate);
 router.use(requireRole(['Super Admin', 'Department Admin']));
 
+// GET /api/admin/users — list user directory (Super Admin sees all; Dept Admin sees own dept only)
 router.get('/users', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
@@ -42,6 +48,7 @@ router.get('/users', async (req, res, next) => {
       .order('created_at', { ascending: true });
 
     if (req.user?.role === 'Department Admin') {
+      // Fail closed if Department Admin has no assigned department
       if (!req.user.departmentId) {
         res.json({ users: [] });
         return;
@@ -57,6 +64,7 @@ router.get('/users', async (req, res, next) => {
   }
 });
 
+// POST /api/admin/users — creates Supabase Auth user and upserts profile role/department
 router.post('/users', async (req, res, next) => {
   try {
     const parsed = createUserSchema.safeParse(req.body);
@@ -69,6 +77,7 @@ router.post('/users', async (req, res, next) => {
     let targetRole = parsed.data.role;
     let targetDeptId = parsed.data.department_id ?? null;
 
+    // Enforce Department Admin boundary: own department only & restricted role subset
     if (req.user?.role === 'Department Admin') {
       if (!req.user.departmentId) {
         res.status(403).json({ error: 'Department Admin is not assigned to a department.' });
@@ -84,6 +93,7 @@ router.post('/users', async (req, res, next) => {
     }
 
     const supabase = getSupabaseAdmin();
+    // Provision Auth user via privileged Service Role client with email auto-confirmed
     const { data: created, error: createError } = await supabase.auth.admin.createUser({
       email,
       password,
@@ -96,6 +106,7 @@ router.post('/users', async (req, res, next) => {
       return;
     }
 
+    // Write authoritative role and department onto public.profiles
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .upsert(
@@ -113,6 +124,7 @@ router.post('/users', async (req, res, next) => {
       .single();
 
     if (profileError) {
+      // Roll back Auth user if profile provisioning fails so no orphan accounts remain
       await supabase.auth.admin.deleteUser(created.user.id);
       throw profileError;
     }
@@ -123,6 +135,7 @@ router.post('/users', async (req, res, next) => {
   }
 });
 
+// PATCH /api/admin/users/:id/role — updates target user's role/department within caller scope
 router.patch('/users/:id/role', async (req, res, next) => {
   try {
     const parsed = updateRoleSchema.safeParse(req.body);
@@ -132,6 +145,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
     }
 
     const targetUserId = req.params.id;
+    // Prevent admins from accidentally locking themselves out by changing their own role
     if (req.user?.id === targetUserId && parsed.data.role !== req.user.role) {
       res.status(400).json({ error: 'You cannot demote your own active session role.' });
       return;
@@ -149,6 +163,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
       return;
     }
 
+    // Restrict Department Admin edits strictly to allowed roles inside their own department
     if (req.user?.role === 'Department Admin') {
       if (existing.department_id !== req.user.departmentId) {
         res.status(403).json({ error: 'Cannot modify users outside your department.' });
@@ -167,6 +182,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
 
     const patch: Record<string, string | null> = { role: parsed.data.role };
     if (parsed.data.campus) patch.campus = parsed.data.campus;
+    // Only Super Admin may reassign a user across departments
     if (req.user?.role === 'Super Admin' && parsed.data.department_id !== undefined) {
       patch.department_id = parsed.data.department_id;
     }
@@ -185,6 +201,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
   }
 });
 
+// DELETE /api/admin/users/:id — deletes Auth user (cascades profile) within caller scope
 router.delete('/users/:id', async (req, res, next) => {
   try {
     const targetUserId = req.params.id;

@@ -1,3 +1,4 @@
+// Department fiscal envelope proposals, Super Admin ceiling approvals, and utilization tracking page
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -34,6 +35,7 @@ export const BudgetsPage: React.FC = () => {
     reviewDepartmentBudget,
   } = usePortfolio();
 
+  // Modal state for submitting a department budget proposal (Draft or Pending Approval)
   const [proposalOpen, setProposalOpen] = useState(false);
   const [proposalDeptId, setProposalDeptId] = useState<string>('');
   const [fiscalPeriod, setFiscalPeriod] = useState<string>('FY 2026');
@@ -41,6 +43,7 @@ export const BudgetsPage: React.FC = () => {
   const [proposalNotes, setProposalNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Review modal state used by Super Admin when approving or rejecting a budget envelope
   const [reviewTarget, setReviewTarget] = useState<DepartmentBudget | null>(null);
   const [reviewDecision, setReviewDecision] = useState<'Approved' | 'Rejected'>(
     'Approved'
@@ -49,6 +52,7 @@ export const BudgetsPage: React.FC = () => {
   const [reviewNotesInput, setReviewNotesInput] = useState<string>('');
   const [reviewBusy, setReviewBusy] = useState(false);
 
+  // Scope visible budget rows by user role and active department filter, newest fiscal period first
   const visibleBudgets = useMemo(() => {
     const scoped = isOrgWide
       ? selectedDepartmentId === 'ALL'
@@ -63,6 +67,7 @@ export const BudgetsPage: React.FC = () => {
     );
   }, [budgets, isOrgWide, selectedDepartmentId, departmentId]);
 
+  // Compute approved fiscal ceiling, project allocations, spend, and unallocated reserve for top summary cards
   const metrics = useMemo(() => {
     const scopeDeptIds = new Set(
       isOrgWide
@@ -121,6 +126,7 @@ export const BudgetsPage: React.FC = () => {
     return map;
   }, [allVisibleProjects]);
 
+  // Open the proposal drawer pre-filled for an existing draft/rejected envelope or blank for a new period
   const openNewProposal = (prefill?: DepartmentBudget) => {
     if (prefill) {
       setProposalDeptId(prefill.department_id);
@@ -141,6 +147,7 @@ export const BudgetsPage: React.FC = () => {
     setProposalOpen(true);
   };
 
+  // Validate non-negative proposal amount and submit Draft or Pending Approval status
   const handleProposalSubmit = async (status: 'Draft' | 'Pending Approval') => {
     const parsedAmount = Number(proposedAmount);
     if (!proposalDeptId || !fiscalPeriod.trim() || !Number.isFinite(parsedAmount) || parsedAmount < 0) {
@@ -174,6 +181,7 @@ export const BudgetsPage: React.FC = () => {
     setReviewNotesInput(budget.review_notes || '');
   };
 
+  // Persist Super Admin Approve/Reject decision and approved Naira ceiling
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTarget) return;

@@ -1,3 +1,4 @@
+// Modal for downloading a standard Excel template and batch-importing project spreadsheets (.xlsx/.xls/.csv)
 import React, { useState } from 'react';
 import { Download, FileSpreadsheet, Upload, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -35,10 +36,12 @@ interface ParsedRow {
   errors: string[];
 }
 
+// Normalize spreadsheet header labels into lowercase snake_case tokens for flexible column matching
 function normalizeKey(key: string): string {
   return key.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
+// Extract the first matching trimmed string cell across a list of candidate header aliases
 function pickField(row: Record<string, unknown>, candidates: string[]): string {
   for (const key of Object.keys(row)) {
     const norm = normalizeKey(key);
@@ -49,6 +52,7 @@ function pickField(row: Record<string, unknown>, candidates: string[]): string {
   return '';
 }
 
+// Parse numeric spreadsheet cells (stripping currency symbols/commas) with safe fallback
 function pickNumber(row: Record<string, unknown>, candidates: string[], fallback: number): number {
   const raw = pickField(row, candidates);
   if (!raw) return fallback;
@@ -56,6 +60,7 @@ function pickNumber(row: Record<string, unknown>, candidates: string[], fallback
   return Number.isFinite(cleaned) ? cleaned : fallback;
 }
 
+// Match cell strings case-insensitively against a fixed union allow-list
 function matchEnum<T extends string>(
   value: string,
   allowed: readonly T[],
@@ -66,6 +71,7 @@ function matchEnum<T extends string>(
   return found ? { val: found, matched: true } : { val: fallback, matched: false };
 }
 
+// Accept both internal status keys (Green/Amber/Red/Blue) and executive display labels (On Track, etc.)
 function matchProjectStatus(raw: string): { val: RagStatus; matched: boolean } {
   if (!raw) return { val: 'Green', matched: false };
   const norm = raw.trim().toLowerCase();
@@ -86,11 +92,13 @@ function matchProjectStatus(raw: string): { val: RagStatus; matched: boolean } {
   return matchEnum<RagStatus>(raw, RAG_STATUSES, 'Green');
 }
 
+// Convert ISO strings, Excel serial day numbers, or JS date strings into YYYY-MM-DD format
 function formatExcelDate(raw: string): string {
   if (!raw) return new Date().toISOString().slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const serial = Number(raw);
   if (Number.isFinite(serial) && serial > 25000) {
+    // Adjust Excel epoch serial number (days since 1899-12-30) to Unix milliseconds
     const utcDays = Math.floor(serial - 25569);
     const d = new Date(utcDays * 86400 * 1000);
     if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
@@ -102,6 +110,7 @@ function formatExcelDate(raw: string): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Upload preview and validation modal committing clean rows through PortfolioContext
 export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   open,
   departments,
@@ -118,6 +127,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
 
   const validRows = parsedRows.filter((r) => r.errors.length === 0);
 
+  // Generate and download a pre-formatted sample .xlsx template matching parser columns
   const handleDownloadTemplate = () => {
     const defaultDept =
       departments.find((d) => d.id === defaultDepartmentId)?.name ||
@@ -156,6 +166,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     XLSX.writeFile(wb, 'GSL-Portfolio-Import-Template.xlsx');
   };
 
+  // Parse the uploaded workbook's first worksheet into validated ProjectInput preview rows
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -300,6 +311,7 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
     setParsedRows(parsed);
   };
 
+  // Submit valid parsed rows to the backend bulk-import handler and reset state on success
   const handleConfirmImport = async () => {
     if (validRows.length === 0) return;
     setImporting(true);

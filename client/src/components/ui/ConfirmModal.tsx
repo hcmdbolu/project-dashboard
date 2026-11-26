@@ -1,6 +1,8 @@
+// Confirmation dialog modal for destructive actions such as deleting projects or records
 import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
+// Modal state and callback props controlled by the parent page or panel
 interface ConfirmModalProps {
   open: boolean;
   title: string;
@@ -11,6 +13,7 @@ interface ConfirmModalProps {
   onCancel: () => void;
 }
 
+// Accessible confirmation overlay with busy-state locking while async deletion runs
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   open,
   title,
@@ -20,11 +23,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  // Unmount dialog completely when closed
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        {/* Warning header with close icon */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="rounded-xl bg-red-50 p-2.5 text-red-600">
@@ -41,8 +46,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </button>
         </div>
 
+        {/* Explanatory prompt describing the irreversible action */}
         <p className="mt-3 text-sm leading-relaxed text-slate-600">{message}</p>
 
+        {/* Cancel and destructive confirm action buttons */}
         <div className="mt-6 flex justify-end gap-2.5">
           <button
             type="button"

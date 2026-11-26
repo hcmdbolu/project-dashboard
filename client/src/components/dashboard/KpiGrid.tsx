@@ -1,3 +1,4 @@
+// Responsive KPI grid rendering interactive drill-down cards and unified RAG status pills
 import React from 'react';
 import {
   Activity,
@@ -14,17 +15,21 @@ import {
 import { formatCurrency } from '../../lib/formatters';
 import { KpiMetricKey, PortfolioKpis } from '../../types/portfolio';
 
+// Aggregated KPI figures and drill-down click handler passed from ExecutiveDashboardPage
 interface KpiGridProps {
   kpis: PortfolioKpis;
   onSelectKpi: (metric: KpiMetricKey) => void;
 }
 
+// Render summary cards linking each executive KPI to the corresponding KpiDrillDownModal view
 export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
+  // Compute percentage of project-allocated funds spent so far
   const utilization =
     kpis.allocatedBudget > 0
       ? Math.round((kpis.totalActualSpend / kpis.allocatedBudget) * 100)
       : 0;
 
+  // Four clickable status pills embedded inside the unified Project Status Breakdown card
   const statusBreakdown: Array<{
     key: KpiMetricKey;
     meaning: string;
@@ -71,6 +76,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
     },
   ];
 
+  // Helper rendering a single clickable KPI tile with hover elevation and drill-down cue
   const renderStandardCard = (card: {
     key: KpiMetricKey;
     label: string;
@@ -117,6 +123,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
 
   return (
     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Row 1: Total Projects + Unified RAG Breakdown + Average Completion */}
       {renderStandardCard({
         key: 'total_projects',
         label: 'Total Projects',
@@ -126,7 +133,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         accent: 'bg-gsl-50 text-gsl-700 border-gsl-200',
       })}
 
-      {/* Unified Project Status Breakdown Card */}
+      {/* Unified Project Status Breakdown Card (keyboard + click accessible) */}
       <div
         role="button"
         tabIndex={0}
@@ -159,6 +166,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
               key={item.key}
               type="button"
               onClick={(e) => {
+                // Stop propagation so clicking an individual pill opens that status instead of all projects
                 e.stopPropagation();
                 onSelectKpi(item.key);
               }}
@@ -187,6 +195,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         accent: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       })}
 
+      {/* Row 2: Financial Governance Cards (Ceiling, Allocated, Actual Spend, Remaining) */}
       {renderStandardCard({
         key: 'department_budget_ceiling',
         label: 'Dept Budget Ceiling',
@@ -227,6 +236,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
             : 'bg-emerald-50 text-emerald-700 border-emerald-200',
       })}
 
+      {/* Row 3: Schedule Delay, Risk Exposure, and Leadership Action Escalations */}
       {renderStandardCard({
         key: 'behind_schedule',
         label: 'Behind Schedule',

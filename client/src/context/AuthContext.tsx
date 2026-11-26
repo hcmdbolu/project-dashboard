@@ -1,3 +1,4 @@
+// React authentication context providing Supabase session state, Demo Mode switching, and RBAC permission helpers
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { DEMO_USERS } from '../data/demoData';
@@ -5,6 +6,7 @@ import { isProjectAssignedToOwner } from '../lib/formatters';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AppRole, Profile, Project } from '../types/portfolio';
 
+// Shape of authentication state and capability flags exposed via useAuth()
 interface AuthContextValue {
   session: Session | null;
   profile: Profile | null;
@@ -36,6 +38,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+// Pre-indexed sample user per RBAC role used when running without Supabase env credentials
 const DEMO_PROFILE_BY_ROLE: Record<AppRole, Profile> = {
   'Super Admin': DEMO_USERS.find((u) => u.role === 'Super Admin')!,
   Executive: DEMO_USERS.find((u) => u.role === 'Executive')!,
@@ -44,13 +47,16 @@ const DEMO_PROFILE_BY_ROLE: Record<AppRole, Profile> = {
   'Project Owner': DEMO_USERS.find((u) => u.role === 'Project Owner')!,
 };
 
+// Context provider synchronizing Supabase auth state or local demo personas
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
+  // Default to Super Admin persona when Supabase is unconfigured so demo visitors can explore full controls
   const [profile, setProfile] = useState<Profile | null>(
     isSupabaseConfigured ? null : DEMO_PROFILE_BY_ROLE['Super Admin']
   );
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
 
+  // Query public.profiles for the signed-in auth.users UUID; fall back safely to read-only Executive if missing
   const loadProfile = useCallback(async (userId: string, fallbackEmail = '') => {
     if (!supabase) return;
     const { data, error } = await supabase
@@ -81,6 +87,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  // Hydrate initial Supabase session on mount and subscribe to login/logout/token-refresh events
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
       setLoading(false);
@@ -112,12 +119,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
+    // Clean up listener and cancel pending hydration updates on unmount
     return () => {
       mounted = false;
       subscription.unsubscribe();
     };
   }, [loadProfile]);
 
+  // Authenticate via Supabase email/password, or switch directly to Super Admin in demo mode
   const signIn = useCallback(async (email: string, password: string) => {
     if (!supabase) {
       setProfile(DEMO_PROFILE_BY_ROLE['Super Admin']);
@@ -127,6 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return error ? { error: error.message } : {};
   }, []);
 
+  // Self-register a new account via Supabase Auth with full_name user metadata
   const signUp = useCallback(async (email: string, password: string, fullName: string) => {
     if (!supabase) {
       return { error: 'Sign up requires Supabase configuration.' };
@@ -141,6 +151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return error ? { error: error.message } : {};
   }, []);
 
+  // Terminate Supabase session (or reset demo user to read-only Executive)
   const signOut = useCallback(async () => {
     if (!supabase) {
       setProfile(DEMO_PROFILE_BY_ROLE.Executive);
@@ -151,17 +162,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProfile(null);
   }, []);
 
+  // Switch active persona by user profile ID while in offline Demo Mode
   const setDemoUserById = useCallback((profileId: string) => {
     if (isSupabaseConfigured) return;
     const found = DEMO_USERS.find((u) => u.id === profileId);
     if (found) setProfile(found);
   }, []);
 
+  // Switch active persona by RBAC role while in offline Demo Mode
   const setDemoRole = useCallback((nextRole: AppRole) => {
     if (isSupabaseConfigured) return;
     setProfile(DEMO_PROFILE_BY_ROLE[nextRole]);
   }, []);
 
+  // Derive normalized role and department flags for UI capability checks
   const role: AppRole = profile?.role ?? 'Executive';
   const departmentId = profile?.department_id ?? null;
 
@@ -170,6 +184,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isDepartmentAdmin = role === 'Department Admin';
   const isOrgWide = isSuperAdmin || isExecutive;
 
+  // Coarse module-level permissions derived from the active role
   const canCreateProject =
     isSuperAdmin || isDepartmentAdmin || role === 'Project Manager';
   const canManageOwnership = canCreateProject;
@@ -179,6 +194,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canProposeBudgets = isSuperAdmin || isDepartmentAdmin;
   const canApproveBudgets = isSuperAdmin;
 
+  // Fine-grained project write permission: Super Admin always; Dept Admin/PM for own dept; Owner when assigned
   const canEditProject = useCallback(
     (
       project: Pick<Project, 'department_id' | 'owner_id'> & { owner_ids?: string[] }
@@ -200,6 +216,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [departmentId, isDepartmentAdmin, isExecutive, isSuperAdmin, profile, role]
   );
 
+  // Project deletion permission: Super Admin anywhere, or Department Admin within their own department
   const canDeleteProject = useCallback(
     (project: Pick<Project, 'department_id'>): boolean => {
       if (isSuperAdmin) return true;
@@ -245,6 +262,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
+// Convenience consumer hook enforcing AuthProvider ancestry
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) {

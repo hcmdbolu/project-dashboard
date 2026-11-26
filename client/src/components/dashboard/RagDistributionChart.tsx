@@ -1,12 +1,15 @@
+// Doughnut chart showing portfolio count breakdown across RAG status categories
 import React, { useMemo } from 'react';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { RAG_COLORS, RAG_STATUSES } from '../../lib/formatters';
 import { Project, RagStatus } from '../../types/portfolio';
 
+// Input list of scoped portfolio projects to aggregate
 interface RagDistributionChartProps {
   projects: Project[];
 }
 
+// Memoized Recharts donut visualization mapping Green/Amber/Red/Blue statuses to readable labels
 export const RagDistributionChart: React.FC<RagDistributionChartProps> = ({ projects }) => {
   const data = useMemo(() => {
     const counts: Record<RagStatus, number> = {
@@ -15,12 +18,14 @@ export const RagDistributionChart: React.FC<RagDistributionChartProps> = ({ proj
       Red: 0,
       Blue: 0,
     };
+    // Tally project counts by their current RAG classification
     projects.forEach((p) => {
       if (counts[p.rag_status] !== undefined) {
         counts[p.rag_status] += 1;
       }
     });
 
+    // Convert tallies into Recharts series slices, hiding zero-count statuses
     return RAG_STATUSES.map((status) => ({
       name: RAG_COLORS[status].label,
       shortName: status,

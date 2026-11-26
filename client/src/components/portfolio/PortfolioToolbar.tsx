@@ -1,8 +1,10 @@
+// Search, multi-attribute filter dropdowns, and action toolbar for MasterPortfolioPage
 import React from 'react';
 import { Download, FileSpreadsheet, Plus, Search, X } from 'lucide-react';
 import { CAMPUSES, getRagLabel, RAG_STATUSES } from '../../lib/formatters';
 import { Campus, CategoryItem, Department, RagStatus } from '../../types/portfolio';
 
+// Controlled filter states, dropdown option collections, and import/export/create callbacks
 interface PortfolioToolbarProps {
   search: string;
   onSearchChange: (val: string) => void;
@@ -28,6 +30,7 @@ interface PortfolioToolbarProps {
   totalCount: number;
 }
 
+// Horizontal control bar filtering the Master Portfolio table and launching CSV/Excel/New Project actions
 export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
   search,
   onSearchChange,
@@ -52,6 +55,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
   totalFiltered,
   totalCount,
 }) => {
+  // Determine whether any filter is active to conditionally reveal the Clear button
   const hasFilters =
     search !== '' ||
     (showDepartmentFilter && departmentFilter !== 'ALL') ||
@@ -60,6 +64,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
     ragFilter !== 'ALL' ||
     ownerFilter !== 'ALL';
 
+  // Reset all search and select filters back to portfolio-wide defaults
   const resetFilters = () => {
     onSearchChange('');
     if (showDepartmentFilter) onDepartmentFilterChange('ALL');
@@ -72,6 +77,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        {/* Left: search input and department/campus/category/RAG/owner filters */}
         <div className="flex flex-1 flex-wrap items-center gap-2.5">
           <div className="relative min-w-[210px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -168,6 +174,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
           )}
         </div>
 
+        {/* Right: row count indicator plus CSV export and creator actions */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-500">
             Showing {totalFiltered} of {totalCount}

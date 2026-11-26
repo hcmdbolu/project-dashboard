@@ -1,13 +1,18 @@
+// Domain types and union enums shared across pages, hooks, charts, and executive rollup calculations
+// Official Greensprings campus options plus portfolio-wide initiatives
 export type Campus = 'Lekki' | 'Ikoyi' | 'Anthos' | 'Anthony' | 'All Campuses';
 
+// Timeline adherence classification
 export type ScheduleStatus =
   | 'On Schedule'
   | 'Behind Schedule'
   | 'Completed'
   | 'Not Started';
 
+// Traffic-light RAG classification displayed with executive status labels
 export type RagStatus = 'Green' | 'Amber' | 'Red' | 'Blue';
 
+// Procurement lifecycle stages
 export type ProcurementStatus =
   | 'Not Started'
   | 'RFQ / Tendering'
@@ -16,14 +21,142 @@ export type ProcurementStatus =
   | 'Delivered'
   | 'N/A';
 
+// Department fiscal envelope workflow states
 export type BudgetStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Rejected';
 
+// Risk register severity & status unions
 export type RiskSeverity = 'Critical' | 'High' | 'Medium' | 'Low';
 
 export type RiskStatus = 'Open' | 'Mitigated' | 'Closed';
 
+// Executive action item status union
 export type ActionStatus = 'Pending Decision' | 'Overdue' | 'In Review' | 'Closed';
 
+// Root-cause blocker taxonomy used by the COO Leadership Focus Pareto chart
+export type BlockerCategory =
+  | 'Budget / FX'
+  | 'Leadership Decision'
+  | 'Procurement / Customs'
+  | 'Vendor Delivery'
+  | 'Technical / Scope'
+  | 'Resource Capacity';
+
+// Outcome realization tracking state per initiative
+export type BenefitRealizationStatus = 'Pending' | 'On Track' | 'Achieved' | 'Shortfall';
+
+// Institutional strategic pillar definition
+export interface StrategicPillar {
+  id: string;
+  name: string;
+  code: string;
+  description: string;
+  target_summary: string;
+  sort_order: number;
+  created_at?: string;
+}
+
+// Monthly or termly operational metric entry powering the Operational Performance pillar
+export interface DepartmentOperationalKpi {
+  id: string;
+  department_id: string;
+  campus: Campus;
+  metric_name: string;
+  unit: string;
+  target_value: number;
+  actual_value: number;
+  higher_is_better: boolean;
+  period_month: string;
+  notes: string;
+  recorded_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type DepartmentOperationalKpiInput = Omit<
+  DepartmentOperationalKpi,
+  'id' | 'recorded_by' | 'created_at' | 'updated_at'
+>;
+
+// Historical snapshot row used to compute WoW/period-over-period Health Score delta
+export interface HealthScoreSnapshot {
+  id: string;
+  department_id: string | null;
+  snapshot_date: string;
+  overall_score: number;
+  strategic_score: number;
+  delivery_score: number;
+  budget_score: number;
+  risk_score: number;
+  operational_score: number;
+  created_at?: string;
+}
+
+export interface PillarBreakdown {
+  key: 'strategic' | 'delivery' | 'budget' | 'risk' | 'operational';
+  label: string;
+  weightLabel: string;
+  score: number;
+  detail: string;
+}
+
+export type HealthBandStatus =
+  | 'On Track'
+  | 'Attention Needed'
+  | 'Critical / Intervention Required';
+
+// Weighted Enterprise Health Score aggregate rendered in EnterpriseHealthHero
+export interface EnterpriseHealthScore {
+  overallScore: number;
+  status: HealthBandStatus;
+  trendDelta: number | null;
+  pillars: PillarBreakdown[];
+}
+
+// Per-department accountability scorecard row built by computeDepartmentScorecards
+export interface DepartmentScorecardRow {
+  department: Department;
+  overallScore: number;
+  trendDelta: number | null;
+  strategicScore: number;
+  deliveryScore: number;
+  budgetScore: number;
+  riskScore: number;
+  operationalScore: number;
+  projectCount: number;
+  criticalRisks: number;
+  overdueActions: number;
+  burnDeltaPct: number;
+  status: HealthBandStatus;
+  topActionNote: string;
+}
+
+export interface LeadershipFocusItem {
+  id: string;
+  kind: 'action' | 'risk';
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  departmentId: string;
+  campus: Campus;
+  title: string;
+  owner: string;
+  impactNote: string;
+  blockerCategory: BlockerCategory;
+  daysOverdue: number;
+  budgetExposed: number;
+  urgencyScore: number;
+  dueDate: string;
+  statusLabel: string;
+}
+
+export interface BlockerBreakdownItem {
+  category: BlockerCategory;
+  count: number;
+  sharePct: number;
+  blockedCapitalNgn: number;
+}
+
+// RBAC role literals enforced across Supabase RLS, Express API, and React UI
 export type AppRole =
   | 'Super Admin'
   | 'Executive'
@@ -90,6 +223,7 @@ export interface ProjectDepartmentOwnerEntry {
   created_at?: string;
 }
 
+// Full hydrated project initiative record combining charter, ownership, outcomes, priority, and budget fields
 export interface Project {
   id: string;
   project_code: string;
@@ -118,12 +252,23 @@ export interface Project {
   savings_efficiency: string;
 
   // Progress, Health & Schedule
+  start_date?: string | null;
   percent_complete: number;
   schedule_status: ScheduleStatus;
   rag_status: RagStatus;
   next_milestone: string;
   milestone_due_date?: string | null;
   target_end_date: string;
+
+  // Strategic Pillar & Benefit Realization Outcomes
+  pillar_id?: string | null;
+  pillar_name?: string;
+  target_kpi_name?: string;
+  baseline_value?: number;
+  target_value?: number;
+  actual_outcome_value?: number;
+  verified_savings_ngn?: number;
+  benefit_realization_status?: BenefitRealizationStatus;
 
   // Weighted Priority Scoring (1-5)
   business_impact: number;
@@ -151,6 +296,7 @@ export type ProjectInput = Omit<
   | 'owner_name'
   | 'owner_names'
   | 'owner_department_names'
+  | 'pillar_name'
   | 'created_at'
   | 'updated_at'
 > & {
@@ -167,6 +313,7 @@ export interface Risk {
   status: RiskStatus;
   risk_owner: string;
   target_date?: string | null;
+  blocker_category?: BlockerCategory;
   created_at?: string;
   updated_at?: string;
 }
@@ -185,6 +332,7 @@ export interface LeadershipAction {
   due_date: string;
   status: ActionStatus;
   impact_if_delayed: string;
+  blocker_category?: BlockerCategory;
   created_at?: string;
   updated_at?: string;
 }
@@ -221,6 +369,7 @@ export type KpiMetricKey =
   | 'open_risks'
   | 'open_actions';
 
+// Aggregate numbers displayed in KpiGrid and KpiDrillDownModal
 export interface PortfolioKpis {
   totalProjects: number;
   completedProjects: number;

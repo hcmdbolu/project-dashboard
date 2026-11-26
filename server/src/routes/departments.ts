@@ -5,14 +5,17 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
+// Zod schema for validating operational department creation/updates (uppercases short code)
 const departmentSchema = z.object({
   name: z.string().min(2).max(80),
   code: z.string().min(2).max(12).toUpperCase(),
   description: z.string().max(400).default(''),
 });
 
+// All department routes require authentication
 router.use(authenticate);
 
+// GET /api/departments — returns all departments sorted alphabetically
 router.get('/', async (_req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
@@ -28,6 +31,7 @@ router.get('/', async (_req, res, next) => {
   }
 });
 
+// POST /api/departments — Super Admin creates a new operational department
 router.post('/', requireRole(['Super Admin']), async (req, res, next) => {
   try {
     const parsed = departmentSchema.safeParse(req.body);
@@ -53,6 +57,7 @@ router.post('/', requireRole(['Super Admin']), async (req, res, next) => {
   }
 });
 
+// PATCH /api/departments/:id — Super Admin updates department name, code, or description
 router.patch('/:id', requireRole(['Super Admin']), async (req, res, next) => {
   try {
     const parsed = departmentSchema.partial().safeParse(req.body);
@@ -79,6 +84,7 @@ router.patch('/:id', requireRole(['Super Admin']), async (req, res, next) => {
   }
 });
 
+// DELETE /api/departments/:id — Super Admin deletes a department (blocked by FK RESTRICT if projects exist)
 router.delete('/:id', requireRole(['Super Admin']), async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();

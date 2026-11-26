@@ -1,3 +1,4 @@
+// Currency, date, priority formula, KPI aggregation helpers, and Tailwind badge style dictionaries
 import {
   ActionStatus,
   BudgetStatus,
@@ -14,8 +15,10 @@ import {
   ScheduleStatus,
 } from '../types/portfolio';
 
+// Currency code injected via Vite env, defaulting to Nigerian Naira (NGN)
 const CURRENCY_CODE = (import.meta.env.VITE_CURRENCY_CODE as string | undefined) || 'NGN';
 
+// Format numeric amounts in NGN using either compact (e.g. ₦12.5M) or full notation
 export function formatCurrency(amount: number, compact = false): string {
   const safeValue = Number.isFinite(amount) ? amount : 0;
   try {
@@ -30,6 +33,7 @@ export function formatCurrency(amount: number, compact = false): string {
   }
 }
 
+// Convert YYYY-MM-DD ISO strings into readable "DD MMM YYYY" strings
 export function formatDate(dateString?: string | null): string {
   if (!dateString) return '—';
   const parsed = new Date(`${dateString}T00:00:00`);
@@ -41,12 +45,14 @@ export function formatDate(dateString?: string | null): string {
   });
 }
 
+// Return true if an ISO date string precedes today's UTC date
 export function isPastDue(dateString?: string | null): boolean {
   if (!dateString) return false;
   const today = new Date().toISOString().slice(0, 10);
   return dateString < today;
 }
 
+// Identify non-completed initiatives whose schedule status or target end date has slipped
 export function isProjectBehindSchedule(project: Project): boolean {
   if (project.rag_status === 'Blue' || project.schedule_status === 'Completed') {
     return false;
@@ -54,6 +60,7 @@ export function isProjectBehindSchedule(project: Project): boolean {
   return project.schedule_status === 'Behind Schedule' || isPastDue(project.target_end_date);
 }
 
+// Detect initiatives missing named individual/department ownership, PM, or approver accountability
 export function hasUnconfirmedOwnership(project: Project): boolean {
   const hasAnyIndividualOwner =
     (project.owner_ids?.length ?? 0) > 0 || Boolean(project.owner_id);
@@ -68,6 +75,7 @@ export function hasUnconfirmedOwnership(project: Project): boolean {
   });
 }
 
+// Compute weighted composite priority (35% Impact, 30% Strategic, 20% Urgency, 15% Risk)
 export function computePriorityScore(
   businessImpact: number,
   riskLevel: number,
@@ -82,6 +90,7 @@ export function computePriorityScore(
   return Math.round(weighted * 100) / 100;
 }
 
+// Check whether a user profile is assigned as an individual co-owner or legacy single owner
 export function isProjectAssignedToOwner(
   project: Pick<Project, 'owner_id'> & { owner_ids?: string[] },
   profile: Pick<Profile, 'id'> | null | undefined
@@ -93,6 +102,7 @@ export function isProjectAssignedToOwner(
   return Boolean(project.owner_id && project.owner_id === profile.id);
 }
 
+// Check whether a project has shared view ownership with a given department
 export function isProjectAssignedToDepartment(
   project: { owner_department_ids?: string[] },
   departmentId: string | null | undefined
@@ -101,6 +111,7 @@ export function isProjectAssignedToDepartment(
   return Boolean(project.owner_department_ids?.includes(departmentId));
 }
 
+// Aggregate scoped portfolio arrays into the executive KPI summary object
 export function computePortfolioKpis(
   projects: Project[],
   risks: Risk[],
@@ -169,6 +180,7 @@ export function computePortfolioKpis(
   };
 }
 
+// Tailwind pill/dot/hex palette keyed by RagStatus with human-readable executive labels
 export const RAG_COLORS: Record<
   RagStatus,
   { hex: string; pill: string; dot: string; label: string }
@@ -199,10 +211,12 @@ export const RAG_COLORS: Record<
   },
 };
 
+// Translate raw RAG codes into executive display strings
 export function getRagLabel(status: RagStatus): string {
   return RAG_COLORS[status]?.label ?? status;
 }
 
+// Badge styling maps across budget, schedule, procurement, risk, and action statuses
 export const BUDGET_STATUS_STYLES: Record<BudgetStatus, string> = {
   Draft: 'bg-slate-100 text-slate-700 border-slate-200',
   'Pending Approval': 'bg-amber-50 text-amber-800 border-amber-200',
@@ -246,6 +260,7 @@ export const ACTION_STATUS_STYLES: Record<ActionStatus, string> = {
   Closed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
+// Ordered constant option lists shared by forms, filters, and Excel validation
 export const CAMPUSES = ['Lekki', 'Ikoyi', 'Anthos', 'Anthony', 'All Campuses'] as const;
 export const RAG_STATUSES = ['Green', 'Amber', 'Red', 'Blue'] as const;
 export const SCHEDULE_STATUSES = [
@@ -276,6 +291,23 @@ export const DEPT_ADMIN_ASSIGNABLE_ROLES = [
   'Project Owner',
 ] as const;
 
+export const BLOCKER_CATEGORIES = [
+  'Budget / FX',
+  'Leadership Decision',
+  'Procurement / Customs',
+  'Vendor Delivery',
+  'Technical / Scope',
+  'Resource Capacity',
+] as const;
+
+export const BENEFIT_REALIZATION_STATUSES = [
+  'Pending',
+  'On Track',
+  'Achieved',
+  'Shortfall',
+] as const;
+
+// Static institutional governance cadence displayed in footer and board reports
 export const GOVERNANCE_META = {
   organization: 'Greensprings School (GSL)',
   version: 'v3.0',

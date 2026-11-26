@@ -1,0 +1,513 @@
+import React, { useMemo, useState } from 'react';
+// Icons for SLA metrics, edit/create/delete buttons, and modal close
+import { Activity, Edit3, Plus, Trash2, X } from 'lucide-react';
+import { CampusBadge, DepartmentBadge } from '../components/ui/Badges';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { useAuth } from '../context/AuthContext';
+import { usePortfolio } from '../context/PortfolioContext';
+// Shared KPI attainment formula (handles both higher-better and lower-better SLAs)
+import { computeKpiAttainmentPct } from '../lib/executiveMetrics';
+import { CAMPUSES } from '../lib/formatters';
+import { Campus, DepartmentOperationalKpi } from '../types/portfolio';
+
+export const OperationalKpisPage: React.FC = () => {
+  // Pull caller role permissions and department assignment
+  const {
+    departmentId,
+    isSuperAdmin,
+    isOrgWide,
+    canCreateProject,
+    canDeleteProject,
+  } = useAuth();
+  // Pull scoped KPIs, department lookup helpers, and CRUD actions from PortfolioContext
+  const {
+    departments,
+    operationalKpis,
+    selectedDepartmentId,
+    setSelectedDepartmentId,
+    getDepartmentName,
+    upsertOperationalKpi,
+    deleteOperationalKpi,
+  } = usePortfolio();
+
+  // Campus filter state for narrowing the operational KPI ledger
+  const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
+  // Create/Edit modal visibility and active editing record
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingKpi, setEditingKpi] = useState<DepartmentOperationalKpi | null>(null);
+
+  // Controlled form state for logging or updating a monthly operational KPI
+  const [deptId, setDeptId] = useState<string>(departmentId ?? '');
+  const [campus, setCampus] = useState<Campus>('All Campuses');
+  const [metricName, setMetricName] = useState('');
+  const [unit, setUnit] = useState('%');
+  const [targetValue, setTargetValue] = useState('95');
+  const [actualValue, setActualValue] = useState('');
+  const [higherIsBetter, setHigherIsBetter] = useState(true);
+  const [periodMonth, setPeriodMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Delete confirmation modal state
+  const [confirmDelete, setConfirmDelete] = useState<DepartmentOperationalKpi | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Filter operational KPIs by selected campus
+  const filteredKpis = useMemo(() => {
+    return operationalKpis.filter((k) => {
+      if (campusFilter !== 'ALL' && k.campus !== campusFilter) return false;
+      return true;
+    });
+  }, [campusFilter, operationalKpis]);
+
+  // Compute average % target attainment across currently visible KPIs
+  const avgAttainment = useMemo(() => {
+    if (filteredKpis.length === 0) return 0;
+    const sum = filteredKpis.reduce((acc, k) => acc + computeKpiAttainmentPct(k), 0);
+    return Math.round(sum / filteredKpis.length);
+  }, [filteredKpis]);
+
+  // Reset form fields and open modal for creating a new operational KPI
+  const openCreate = () => {
+    setEditingKpi(null);
+    setDeptId(
+      isSuperAdmin
+        ? selectedDepartmentId !== 'ALL'
+          ? selectedDepartmentId
+          : departments[0]?.id ?? ''
+        : departmentId ?? ''
+    );
+    setCampus('All Campuses');
+    setMetricName('');
+    setUnit('%');
+    setTargetValue('95');
+    setActualValue('');
+    setHigherIsBetter(true);
+    setPeriodMonth(new Date().toISOString().slice(0, 7));
+    setNotes('');
+    setModalOpen(true);
+  };
+
+  // Preload form fields from an existing KPI row and open modal for editing
+  const openEdit = (kpi: DepartmentOperationalKpi) => {
+    setEditingKpi(kpi);
+    setDeptId(kpi.department_id);
+    setCampus(kpi.campus);
+    setMetricName(kpi.metric_name);
+    setUnit(kpi.unit);
+    setTargetValue(String(kpi.target_value));
+    setActualValue(String(kpi.actual_value));
+    setHigherIsBetter(kpi.higher_is_better);
+    setPeriodMonth(kpi.period_month);
+    setNotes(kpi.notes || '');
+    setModalOpen(true);
+  };
+
+  // Persist new or updated operational KPI via PortfolioContext (Supabase or Demo Mode)
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deptId || !metricName.trim()) return;
+    setSaving(true);
+    const ok = await upsertOperationalKpi(
+      {
+        department_id: deptId,
+        campus,
+        metric_name: metricName.trim(),
+        unit: unit.trim() || '%',
+        target_value: Number(targetValue) || 0,
+        actual_value: Number(actualValue) || 0,
+        higher_is_better: higherIsBetter,
+        period_month: periodMonth.trim(),
+        notes: notes.trim(),
+      },
+      editingKpi?.id
+    );
+    setSaving(false);
+    if (ok) {
+      setModalOpen(false);
+      setEditingKpi(null);
+    }
+  };
+
+  // Delete confirmed KPI row
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    const ok = await deleteOperationalKpi(confirmDelete.id);
+    setDeleting(false);
+    if (ok) setConfirmDelete(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page title and scope filters */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">
+            Department Operational Performance KPIs
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Monthly run-the-school SLA, uptime, fleet punctuality, and safety KPIs feeding the
+            15% Operational Performance pillar of the Enterprise Health Score.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Org-wide roles can switch department filter */}
+          {isOrgWide && (
+            <select
+              value={selectedDepartmentId}
+              onChange={(e) => setSelectedDepartmentId(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+            >
+              <option value="ALL">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Campus filter dropdown */}
+          <select
+            value={campusFilter}
+            onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+          >
+            <option value="ALL">All Campuses</option>
+            {CAMPUSES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          {/* Show Log KPI button only to Super Admin, Dept Admin, and PMs */}
+          {canCreateProject && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-gsl-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Log Operational KPI
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Top 3 summary cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Tracked SLA Metrics</span>
+            <Activity className="h-4 w-4 text-gsl-700" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-slate-900">{filteredKpis.length}</p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <span className="text-xs font-medium text-slate-500">
+            Average Target Attainment
+          </span>
+          <p
+            className={`mt-2 text-2xl font-bold ${
+              avgAttainment >= 90
+                ? 'text-emerald-700'
+                : avgAttainment >= 75
+                ? 'text-amber-700'
+                : 'text-red-600'
+            }`}
+          >
+            {avgAttainment}%
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <span className="text-xs font-medium text-slate-500">Metrics Below Target</span>
+          <p className="mt-2 text-2xl font-bold text-slate-900">
+            {filteredKpis.filter((k) => computeKpiAttainmentPct(k) < 95).length}
+          </p>
+        </div>
+      </div>
+
+      {/* Operational KPI Table */}
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+          <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-4 py-3">Department &amp; Campus</th>
+              <th className="px-4 py-3">Period</th>
+              <th className="px-4 py-3">Operational Metric</th>
+              <th className="px-4 py-3 text-right">Target</th>
+              <th className="px-4 py-3 text-right">Actual</th>
+              <th className="px-4 py-3 text-center">Attainment</th>
+              <th className="px-4 py-3">Commentary</th>
+              <th className="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filteredKpis.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
+                  No operational KPIs recorded in this scope.
+                </td>
+              </tr>
+            ) : (
+              filteredKpis.map((kpi) => {
+                const attainment = computeKpiAttainmentPct(kpi);
+                // Restrict editing to Super Admin or Dept Admin/PM within their own department
+                const canEdit =
+                  canCreateProject && (isSuperAdmin || kpi.department_id === departmentId);
+                // Restrict deletion to Super Admin or scoped Department Admin
+                const canDelete = canDeleteProject({ department_id: kpi.department_id });
+
+                return (
+                  <tr key={kpi.id} className="hover:bg-slate-50/75">
+                    <td className="px-4 py-3.5 align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <DepartmentBadge name={getDepartmentName(kpi.department_id)} />
+                        <CampusBadge campus={kpi.campus} />
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 align-top font-mono text-slate-600">
+                      {kpi.period_month}
+                    </td>
+                    <td className="px-4 py-3.5 align-top font-semibold text-slate-900">
+                      {kpi.metric_name}
+                      <span className="ml-1.5 text-[10px] font-normal text-slate-400">
+                        ({kpi.higher_is_better ? 'Higher better' : 'Lower better'})
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top text-slate-600">
+                      {kpi.target_value} {kpi.unit}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-bold text-slate-900">
+                      {kpi.actual_value} {kpi.unit}
+                    </td>
+                    <td className="px-4 py-3.5 text-center align-top">
+                      <span
+                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                          attainment >= 95
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : attainment >= 80
+                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                            : 'border-red-200 bg-red-50 text-red-700'
+                        }`}
+                      >
+                        {attainment}%
+                      </span>
+                    </td>
+                    <td className="max-w-xs px-4 py-3.5 align-top text-slate-600">
+                      {kpi.notes || '—'}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
+                      <div className="inline-flex items-center gap-1">
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(kpi)}
+                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-gsl-700"
+                            title="Edit KPI"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(kpi)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                            title="Delete KPI"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Create / Edit Operational KPI Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={handleSave}
+            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                {editingKpi ? 'Update Operational KPI' : 'Log Department Operational KPI'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Department *
+                </label>
+                {isSuperAdmin ? (
+                  <select
+                    required
+                    value={deptId}
+                    onChange={(e) => setDeptId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold">
+                    {getDepartmentName(deptId)}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Campus</label>
+                <select
+                  value={campus}
+                  onChange={(e) => setCampus(e.target.value as Campus)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  {CAMPUSES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Metric Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={metricName}
+                onChange={(e) => setMetricName(e.target.value)}
+                placeholder="e.g. Campus Wi-Fi Uptime"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Period</label>
+                <input
+                  type="month"
+                  required
+                  value={periodMonth}
+                  onChange={(e) => setPeriodMonth(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Target *</label>
+                <input
+                  type="number"
+                  step="any"
+                  required
+                  value={targetValue}
+                  onChange={(e) => setTargetValue(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Actual *</label>
+                <input
+                  type="number"
+                  step="any"
+                  required
+                  value={actualValue}
+                  onChange={(e) => setActualValue(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Unit</label>
+                <input
+                  type="text"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  placeholder="%, hrs, count"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={higherIsBetter}
+                    onChange={(e) => setHigherIsBetter(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-gsl-700"
+                  />
+                  Higher value is better
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Notes</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white hover:bg-gsl-800 disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : 'Save KPI'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Confirm Delete Modal */}
+      <ConfirmModal
+        open={Boolean(confirmDelete)}
+        title="Delete Operational KPI"
+        message={`Delete "${confirmDelete?.metric_name}" (${confirmDelete?.period_month})?`}
+        confirmLabel="Delete"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setConfirmDelete(null)}
+      />
+    </div>
+  );
+};
