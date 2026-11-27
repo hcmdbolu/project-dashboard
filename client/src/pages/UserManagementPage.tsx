@@ -25,8 +25,15 @@ export const UserManagementPage: React.FC = () => {
     isSuperAdmin,
     isDepartmentAdmin,
   } = useAuth();
-  const { departments, profiles, getDepartmentName, pushToast, refreshAll } =
-    usePortfolio();
+  const {
+    departments,
+    profiles,
+    onlineUserIds,
+    seenOnlineUserIds,
+    getDepartmentName,
+    pushToast,
+    refreshAll,
+  } = usePortfolio();
 
   const [users, setUsers] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -143,6 +150,7 @@ export const UserManagementPage: React.FC = () => {
         role: newRole,
         department_id: resolvedDept,
         campus: newCampus,
+        last_sign_in_at: null,
       };
       setUsers((prev) => [...prev, demoCreated]);
       setCreateOpen(false);
@@ -297,13 +305,86 @@ export const UserManagementPage: React.FC = () => {
     }
   };
 
+  const onlineSet = useMemo(() => new Set(onlineUserIds), [onlineUserIds]);
+  const seenSet = useMemo(() => new Set(seenOnlineUserIds), [seenOnlineUserIds]);
+
+  // Classify each account as Online (green), Offline (red), or Never Signed In (orange)
+  const getPresenceState = useCallback(
+    (user: Profile): {
+      kind: 'online' | 'offline' | 'never';
+      label: string;
+      dotClass: string;
+      textClass: string;
+      title: string;
+    } => {
+      if (onlineSet.has(user.id)) {
+        return {
+          kind: 'online',
+          label: 'Online',
+          dotClass: 'bg-emerald-500 ring-4 ring-emerald-500/20',
+          textClass: 'text-emerald-700',
+          title: 'Currently online in the system',
+        };
+      }
+      if (user.last_sign_in_at || seenSet.has(user.id)) {
+        const lastSeen = user.last_sign_in_at
+          ? new Date(user.last_sign_in_at).toLocaleString()
+          : 'Earlier this session';
+        return {
+          kind: 'offline',
+          label: 'Offline',
+          dotClass: 'bg-red-500 ring-4 ring-red-500/15',
+          textClass: 'text-red-700',
+          title: `Offline · Last sign-in: ${lastSeen}`,
+        };
+      }
+      return {
+        kind: 'never',
+        label: 'Not Signed In',
+        dotClass: 'bg-orange-500 ring-4 ring-orange-500/15',
+        textClass: 'text-orange-700',
+        title: 'Has never signed in to the system',
+      };
+    },
+    [onlineSet, seenSet]
+  );
+
+  const presenceCounts = useMemo(() => {
+    let online = 0;
+    let offline = 0;
+    let never = 0;
+    users.forEach((u) => {
+      const st = getPresenceState(u).kind;
+      if (st === 'online') online += 1;
+      else if (st === 'offline') offline += 1;
+      else never += 1;
+    });
+    return { online, offline, never };
+  }, [getPresenceState, users]);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
-        <span className="text-xs font-medium tabular-nums text-slate-500">
-          {users.length} account{users.length === 1 ? '' : 's'}
-          {!isSuperAdmin ? ` · ${getDepartmentName(departmentId)}` : ''}
-        </span>
+        <div className="flex flex-wrap items-center gap-4 text-xs font-medium tabular-nums text-slate-500">
+          <span>
+            {users.length} account{users.length === 1 ? '' : 's'}
+            {!isSuperAdmin ? ` · ${getDepartmentName(departmentId)}` : ''}
+          </span>
+          <div className="flex flex-wrap items-center gap-3 border-l border-slate-200 pl-4">
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              {presenceCounts.online} Online
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2 w-2 rounded-full bg-red-500" />
+              {presenceCounts.offline} Offline
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2 w-2 rounded-full bg-orange-500" />
+              {presenceCounts.never} Not Signed In
+            </span>
+          </div>
+        </div>
 
         <button
           type="button"
@@ -320,6 +401,7 @@ export const UserManagementPage: React.FC = () => {
           <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Staff Member</th>
+              <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Email</th>
               <th className="px-4 py-3">Department</th>
               <th className="px-4 py-3">Campus</th>
@@ -330,19 +412,20 @@ export const UserManagementPage: React.FC = () => {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                   Loading user directory...
                 </td>
               </tr>
             ) : users.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                   No user accounts found in this department.
                 </td>
               </tr>
             ) : (
               users.map((u) => {
                 const isSelf = u.id === profile?.id;
+                const presence = getPresenceState(u);
                 const lockedByDeptAdmin =
                   isDepartmentAdmin &&
                   !isSuperAdmin &&
@@ -359,6 +442,17 @@ export const UserManagementPage: React.FC = () => {
                           You
                         </span>
                       )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5">
+                      <span
+                        title={presence.title}
+                        className={`inline-flex items-center gap-2 text-xs font-medium ${presence.textClass}`}
+                      >
+                        <span
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${presence.dotClass}`}
+                        />
+                        {presence.label}
+                      </span>
                     </td>
                     <td className="px-4 py-3.5 text-slate-600">{u.email}</td>
                     <td className="px-4 py-3.5">

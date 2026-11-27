@@ -102,6 +102,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Super Admin',
     department_id: null,
     campus: 'All Campuses',
+    last_sign_in_at: '2026-11-27T08:30:00Z',
   },
   {
     id: 'demo-exec',
@@ -110,6 +111,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Executive',
     department_id: null,
     campus: 'All Campuses',
+    last_sign_in_at: '2026-11-26T16:15:00Z',
   },
   {
     id: 'demo-it-dept-admin',
@@ -118,6 +120,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Department Admin',
     department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
     campus: 'All Campuses',
+    last_sign_in_at: '2026-11-27T07:45:00Z',
   },
   {
     id: 'demo-it-pm',
@@ -126,6 +129,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Project Manager',
     department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
     campus: 'All Campuses',
+    last_sign_in_at: '2026-11-25T14:20:00Z',
   },
   {
     id: 'demo-it-owner',
@@ -134,6 +138,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Project Owner',
     department_id: 'aaaaaaaa-0000-4000-8000-000000000001',
     campus: 'Lekki',
+    last_sign_in_at: null,
   },
   {
     id: 'demo-mnt-dept-admin',
@@ -142,6 +147,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Department Admin',
     department_id: 'aaaaaaaa-0000-4000-8000-000000000002',
     campus: 'Anthony',
+    last_sign_in_at: '2026-11-24T11:05:00Z',
   },
   {
     id: 'demo-trn-pm',
@@ -150,6 +156,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Project Manager',
     department_id: 'aaaaaaaa-0000-4000-8000-000000000003',
     campus: 'Anthony',
+    last_sign_in_at: null,
   },
   {
     id: 'demo-fac-dept-admin',
@@ -158,6 +165,7 @@ export const DEMO_USERS: Profile[] = [
     role: 'Department Admin',
     department_id: 'aaaaaaaa-0000-4000-8000-000000000004',
     campus: 'All Campuses',
+    last_sign_in_at: '2026-11-26T09:50:00Z',
   },
 ];
 

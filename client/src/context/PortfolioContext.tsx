@@ -73,6 +73,8 @@ interface PortfolioContextValue {
   activeDepartment: Department | null;
   loading: boolean;
   realtimeConnected: boolean;
+  onlineUserIds: string[];
+  seenOnlineUserIds: string[];
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -249,6 +251,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [realtimeConnected, setRealtimeConnected] = useState<boolean>(
     !isSupabaseConfigured
   );
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [seenOnlineUserIds, setSeenOnlineUserIds] = useState<string[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Lock selectedDepartmentId for non-org-wide roles
@@ -490,6 +494,60 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       client.removeChannel(channel);
     };
   }, [scheduleRefresh, userId]);
+
+  // Track real-time online user presence across active sessions (Supabase Realtime Presence or Demo Persona)
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) {
+      const demoId = profile?.id;
+      if (demoId) {
+        setOnlineUserIds([demoId]);
+        setSeenOnlineUserIds((prev) => (prev.includes(demoId) ? prev : [...prev, demoId]));
+      } else {
+        setOnlineUserIds([]);
+      }
+      return;
+    }
+
+    if (!userId) {
+      setOnlineUserIds([]);
+      return;
+    }
+
+    const presenceChannel = client.channel('gsl-user-presence', {
+      config: { presence: { key: userId } },
+    });
+
+    const syncOnlineUsers = () => {
+      const state = presenceChannel.presenceState();
+      const activeIds = Object.keys(state).filter(Boolean);
+      setOnlineUserIds(activeIds);
+      if (activeIds.length > 0) {
+        setSeenOnlineUserIds((prev) => {
+          const merged = new Set([...prev, ...activeIds]);
+          return merged.size === prev.length ? prev : Array.from(merged);
+        });
+      }
+    };
+
+    presenceChannel
+      .on('presence', { event: 'sync' }, syncOnlineUsers)
+      .on('presence', { event: 'join' }, syncOnlineUsers)
+      .on('presence', { event: 'leave' }, syncOnlineUsers)
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await presenceChannel.track({
+            user_id: userId,
+            online_at: new Date().toISOString(),
+          });
+        }
+      });
+
+    return () => {
+      void presenceChannel.untrack();
+      client.removeChannel(presenceChannel);
+    };
+  }, [profile?.id, userId]);
 
   // Build O(1) lookup maps and readable label resolvers for UI components
   const deptMap = useMemo(
@@ -2029,6 +2087,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         activeDepartment,
         loading,
         realtimeConnected,
+        onlineUserIds,
+        seenOnlineUserIds,
         toasts,
         dismissToast,
         pushToast,

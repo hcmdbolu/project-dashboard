@@ -39,6 +39,7 @@ router.use(authenticate);
 router.use(requireRole(['Super Admin', 'Department Admin']));
 
 // GET /api/admin/users — list user directory (Super Admin sees all; Dept Admin sees own dept only)
+// Enriches each profile with Supabase Auth's built-in last_sign_in_at timestamp (no schema changes required)
 router.get('/users', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
@@ -58,7 +59,34 @@ router.get('/users', async (req, res, next) => {
 
     const { data, error } = await query;
     if (error) throw error;
-    res.json({ users: data ?? [] });
+
+    // Fetch last_sign_in_at from Supabase Auth admin API (paginated safely) to distinguish Offline vs Never Signed In
+    const lastSignInById = new Map<string, string | null>();
+    try {
+      let page = 1;
+      const perPage = 1000;
+      while (true) {
+        const { data: authPage, error: authErr } = await supabase.auth.admin.listUsers({
+          page,
+          perPage,
+        });
+        if (authErr || !authPage?.users?.length) break;
+        for (const authUser of authPage.users) {
+          lastSignInById.set(authUser.id, authUser.last_sign_in_at ?? null);
+        }
+        if (authPage.users.length < perPage) break;
+        page += 1;
+      }
+    } catch (authListErr) {
+      console.warn('[admin/users] Could not read auth last_sign_in_at:', authListErr);
+    }
+
+    const enriched = (data ?? []).map((profile) => ({
+      ...profile,
+      last_sign_in_at: lastSignInById.get(profile.id) ?? null,
+    }));
+
+    res.json({ users: enriched });
   } catch (err) {
     next(err);
   }
@@ -129,7 +157,7 @@ router.post('/users', async (req, res, next) => {
       throw profileError;
     }
 
-    res.status(201).json({ user: profile });
+    res.status(201).json({ user: { ...profile, last_sign_in_at: null } });
   } catch (err) {
     next(err);
   }
