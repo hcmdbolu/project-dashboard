@@ -40,24 +40,17 @@ export const TopRisksTable: React.FC<TopRisksTableProps> = ({ risks, projects })
   }, [risks]);
 
   return (
-    <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-lg bg-red-50 p-1.5 text-red-600">
-            <ShieldAlert className="h-4 w-4" />
-          </span>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Top 5 Critical / High Risks
-            </h3>
-            <p className="text-xs text-slate-500">
-              Active high-impact risks and mitigation plans
-            </p>
-          </div>
+    <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="h-4 w-4 text-red-600" />
+          <h3 className="text-sm font-semibold text-slate-900">
+            Top Critical &amp; High Risks
+          </h3>
         </div>
         <Link
           to="/governance"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-gsl-700 hover:text-gsl-800"
+          className="inline-flex items-center gap-0.5 text-xs font-medium text-gsl-700 hover:underline"
         >
           View all <ArrowUpRight className="h-3.5 w-3.5" />
         </Link>

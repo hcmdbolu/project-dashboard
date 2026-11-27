@@ -13,7 +13,6 @@ import {
   CampusBadge,
   DepartmentBadge,
   RagBadge,
-  RagLegend,
   SeverityBadge,
 } from '../components/ui/Badges';
 import { GslLogo } from '../components/ui/GslLogo';
@@ -31,6 +30,7 @@ import {
   formatCurrency,
   formatDate,
   getRagLabel,
+  getTodayIso,
   GOVERNANCE_META,
 } from '../lib/formatters';
 import { Campus } from '../types/portfolio';
@@ -207,13 +207,13 @@ export const ReportsPage: React.FC = () => {
       getRagLabel(p.rag_status),
       String(p.percent_complete),
       p.schedule_status,
-      p.priority_score.toFixed(2),
+      Number(p.priority_score || 0).toFixed(2),
       p.project_manager_name || '',
       (p.owner_names ?? []).join('; ') || p.owner_name || '',
       (p.owner_department_names ?? []).join('; '),
-      String(p.approved_budget),
-      String(p.actual_spend),
-      String(p.approved_budget - p.actual_spend),
+      String(Number(p.approved_budget || 0)),
+      String(Number(p.actual_spend || 0)),
+      String(Number(p.approved_budget || 0) - Number(p.actual_spend || 0)),
       p.procurement_status,
       p.next_milestone,
       p.target_end_date,
@@ -225,29 +225,19 @@ export const ReportsPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `GSL-Board-Pack-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `GSL-Board-Pack-${getTodayIso()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Screen Toolbar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Executive Board Pack &amp; Reports
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Print-ready leadership briefing with department ceiling utilization, risks,
-            and decision escalations.
-          </p>
-        </div>
-
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           {isOrgWide && (
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5">
-              <Building2 className="h-3.5 w-3.5 text-gsl-700" />
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5">
+              <Building2 className="h-3.5 w-3.5 text-slate-400" />
               <select
                 value={selectedDepartmentId}
                 onChange={(e) => setSelectedDepartmentId(e.target.value)}
@@ -266,20 +256,22 @@ export const ReportsPage: React.FC = () => {
           <select
             value={campusFilter}
             onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+            className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-gsl-600 focus:bg-white focus:outline-none"
           >
-            <option value="ALL">All Campuses (Board Pack)</option>
+            <option value="ALL">All Campuses</option>
             {CAMPUSES.map((c) => (
               <option key={c} value={c}>
-                {c} Focus
+                {c}
               </option>
             ))}
           </select>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleExportBoardCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
             Export CSV
@@ -288,40 +280,39 @@ export const ReportsPage: React.FC = () => {
           <button
             type="button"
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-gsl-800"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
           >
             <Printer className="h-3.5 w-3.5" />
-            Print / Save PDF
+            Print / PDF
           </button>
         </div>
       </div>
 
       {/* Printable Board Report Body */}
-      <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="space-y-6 rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
           <div className="flex items-center gap-3.5">
-            <GslLogo className="h-12 w-12 shrink-0" />
+            <GslLogo className="h-11 w-11 shrink-0" />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-gsl-700">
-                {GOVERNANCE_META.organization} •{' '}
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-gsl-700">
+                {GOVERNANCE_META.organization} ·{' '}
                 {activeDepartment?.name ?? 'Enterprise Portfolio'}
               </p>
-              <h3 className="text-xl font-bold text-slate-900">
-                Portfolio Executive Governance Report
+              <h3 className="text-lg font-semibold text-slate-900">
+                Executive Portfolio Report
               </h3>
               <p className="text-xs text-slate-500">
-                Scope: {activeDepartment?.name ?? 'All Departments'} • Campus:{' '}
-                {campusFilter === 'ALL' ? 'School-wide' : campusFilter} • Generated:{' '}
-                {formatDate(new Date().toISOString().slice(0, 10))} •{' '}
-                {GOVERNANCE_META.version}
+                {activeDepartment?.name ?? 'All Departments'} ·{' '}
+                {campusFilter === 'ALL' ? 'All Campuses' : campusFilter} ·{' '}
+                {formatDate(getTodayIso())}
               </p>
             </div>
           </div>
           <div className="text-right text-xs text-slate-500">
-            <p className="font-semibold text-slate-800">
-              Review Date: {GOVERNANCE_META.reviewDate}
+            <p className="font-medium text-slate-700">
+              {GOVERNANCE_META.owner}
             </p>
-            <p>Governance Owner: {GOVERNANCE_META.owner}</p>
+            <p>{GOVERNANCE_META.version}</p>
           </div>
         </div>
 
@@ -433,7 +424,7 @@ export const ReportsPage: React.FC = () => {
           ].map((stat) => (
             <div
               key={stat.label}
-              className="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
+              className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5"
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[11px] font-medium text-slate-500">{stat.label}</p>
@@ -443,13 +434,11 @@ export const ReportsPage: React.FC = () => {
                   formula={stat.formula}
                 />
               </div>
-              <p className="mt-1 text-lg font-bold text-slate-900">{stat.value}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">
+                {stat.value}
+              </p>
             </div>
           ))}
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-2.5">
-          <RagLegend />
         </div>
 
         {/* Department Budget Governance Summary */}
@@ -664,8 +653,8 @@ export const ReportsPage: React.FC = () => {
                     <td className="whitespace-nowrap px-3 py-2.5">
                       {formatCurrency(p.approved_budget)}
                     </td>
-                    <td className="px-3 py-2.5 font-semibold">
-                      {p.priority_score.toFixed(2)}
+                    <td className="px-3 py-2.5 font-semibold tabular-nums">
+                      {Number(p.priority_score || 0).toFixed(2)}
                     </td>
                     <td className="px-3 py-2.5 text-slate-600">{p.next_milestone}</td>
                   </tr>

@@ -1,12 +1,11 @@
+// Super Admin Leadership Focus priority queue and Root-Cause Blocker Breakdown panel
 import React from 'react';
-// Icons for root-cause panel, governance link arrow, urgency flame, and blocked capital lock
 import { AlertOctagon, ArrowUpRight, Flame, Lock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import { BlockerBreakdownItem, LeadershipFocusItem } from '../../types/portfolio';
 import { CampusBadge, DepartmentBadge } from '../ui/Badges';
 
-// Props for Today's Leadership Focus queue and Root-Cause Blocker Breakdown panel
 interface LeadershipFocusPanelProps {
   focusItems: LeadershipFocusItem[];
   blockedCapitalNgn: number;
@@ -23,96 +22,81 @@ export const LeadershipFocusPanel: React.FC<LeadershipFocusPanelProps> = ({
   getDepartmentName,
 }) => {
   return (
-    <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-      {/* Left 2 Columns: Top 5 urgency-ranked leadership decisions & critical blockers */}
-      <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm xl:col-span-2">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-lg bg-red-50 p-1.5 text-red-600">
-              <Flame className="h-4 w-4" />
-            </span>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Today&apos;s Leadership Focus — Priority Decisions &amp; Blockers
-              </h3>
-              <p className="text-xs text-slate-500">
-                Ranked by Priority Score, Days Overdue, and Capital Exposed
-              </p>
-            </div>
+    <section className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+      {/* Left 2 Columns: Top urgency-ranked leadership decisions & critical blockers */}
+      <div className="flex flex-col rounded-xl border border-slate-200/80 bg-white shadow-xs xl:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <Flame className="h-4 w-4 text-red-600" />
+            <h3 className="text-sm font-semibold text-slate-900">Leadership Focus</h3>
           </div>
 
-          {/* Total Naira budget stalled across blocked projects + link to full governance register */}
           <div className="flex items-center gap-3">
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
-              <Lock className="h-3.5 w-3.5 text-amber-700" />
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200/80 bg-amber-50/70 px-2.5 py-1 text-xs font-medium tabular-nums text-amber-900">
+              <Lock className="h-3 w-3 text-amber-700" />
               <span>
-                Blocked Capital: <strong>{formatCurrency(blockedCapitalNgn, true)}</strong> (
-                {blockedProjectCount} project{blockedProjectCount === 1 ? '' : 's'})
+                Blocked: <strong>{formatCurrency(blockedCapitalNgn, true)}</strong> ({blockedProjectCount})
               </span>
             </div>
             <Link
               to="/governance"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-gsl-700 hover:underline"
+              className="inline-flex items-center gap-0.5 text-xs font-medium text-gsl-700 hover:underline"
             >
               Register <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
 
-        {/* Ordered queue of urgent leadership items */}
         <div className="divide-y divide-slate-100">
           {focusItems.length === 0 ? (
-            <div className="px-5 py-10 text-center text-sm text-slate-400">
-              No overdue decisions or critical blockers in the active scope.
+            <div className="px-5 py-10 text-center text-xs text-slate-400">
+              No overdue decisions or critical blockers.
             </div>
           ) : (
             focusItems.map((item, idx) => (
               <div
                 key={item.id}
-                className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5 hover:bg-slate-50/75"
+                className="flex flex-wrap items-start justify-between gap-3 px-5 py-3 transition hover:bg-slate-50/60"
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  {/* Metadata badges: urgency rank, project link, dept, campus, blocker type, status */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-800 text-[10px] font-semibold text-white">
                       {idx + 1}
                     </span>
                     <Link
                       to={`/projects/${item.projectId}`}
-                      className="font-mono text-xs font-bold text-gsl-700 hover:underline"
+                      className="font-mono text-xs font-semibold text-gsl-700 hover:underline"
                     >
                       {item.projectCode}
                     </Link>
                     <DepartmentBadge name={getDepartmentName(item.departmentId)} />
                     <CampusBadge campus={item.campus} />
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                       {item.blockerCategory}
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                         item.daysOverdue > 0 || item.kind === 'risk'
-                          ? 'bg-red-100 text-red-800'
-                          : 'bg-amber-100 text-amber-800'
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-amber-50 text-amber-800'
                       }`}
                     >
                       {item.statusLabel}
                     </span>
                   </div>
 
-                  {/* Decision or risk title + delay impact and accountable owner */}
-                  <p className="text-xs font-semibold text-slate-900">{item.title}</p>
-                  <p className="text-[11px] text-slate-600">
-                    Impact: {item.impactNote} • Waiting on: <strong>{item.owner}</strong>
+                  <p className="text-xs font-medium text-slate-900">{item.title}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {item.impactNote} · Owner: <span className="font-medium text-slate-700">{item.owner}</span>
                   </p>
                 </div>
 
-                {/* Right-aligned budget at stake and target/due date */}
-                <div className="shrink-0 text-right">
-                  <p className="text-xs font-bold text-slate-900">
+                <div className="shrink-0 text-right tabular-nums">
+                  <p className="text-xs font-semibold text-slate-900">
                     {formatCurrency(item.budgetExposed, true)}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Due {formatDate(item.dueDate)}
+                    {formatDate(item.dueDate)}
                   </p>
                 </div>
               </div>
@@ -121,43 +105,31 @@ export const LeadershipFocusPanel: React.FC<LeadershipFocusPanelProps> = ({
         </div>
       </div>
 
-      {/* Right Column: Root-Cause Blocker Breakdown showing why targets are slipping */}
-      <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center gap-2.5">
-          <span className="rounded-lg bg-amber-50 p-1.5 text-amber-700">
-            <AlertOctagon className="h-4 w-4" />
-          </span>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Root-Cause Blocker Breakdown
-            </h3>
-            <p className="text-xs text-slate-500">
-              What is preventing target achievement
-            </p>
-          </div>
+      {/* Right Column: Root-Cause Blocker Breakdown */}
+      <div className="flex flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
+        <div className="mb-4 flex items-center gap-2">
+          <AlertOctagon className="h-4 w-4 text-amber-600" />
+          <h3 className="text-sm font-semibold text-slate-900">Blocker Root Causes</h3>
         </div>
 
         {blockerBreakdown.length === 0 ? (
           <div className="flex flex-1 items-center justify-center py-10 text-xs text-slate-400">
-            Zero active blockers in this scope.
+            No active blockers.
           </div>
         ) : (
           <div className="space-y-3.5">
             {blockerBreakdown.map((b) => (
-              <div key={b.category} className="space-y-1">
+              <div key={b.category} className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-800">{b.category}</span>
-                  <span className="text-slate-600">
-                    <strong>{b.count}</strong> ({b.sharePct}%) •{' '}
-                    <span className="font-medium text-slate-800">
-                      {formatCurrency(b.blockedCapitalNgn, true)}
-                    </span>
+                  <span className="font-medium text-slate-800">{b.category}</span>
+                  <span className="tabular-nums text-slate-500">
+                    <strong className="text-slate-800">{b.count}</strong> ({b.sharePct}%) ·{' '}
+                    {formatCurrency(b.blockedCapitalNgn, true)}
                   </span>
                 </div>
-                {/* Horizontal percentage bar proportional to blocker share */}
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
-                    className="h-full rounded-full bg-gsl-700"
+                    className="h-full rounded-full bg-gsl-700 transition-all duration-300"
                     style={{ width: `${b.sharePct}%` }}
                   />
                 </div>

@@ -25,7 +25,7 @@ import {
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { formatCurrency, formatDate } from '../lib/formatters';
+import { formatCurrency, formatDate, getTodayIso } from '../lib/formatters';
 import {
   ActionStatus,
   LeadershipActionInput,
@@ -51,7 +51,6 @@ export const ProjectDetailPage: React.FC = () => {
     strategicPillars,
     profiles,
     budgets,
-    projects,
     allVisibleProjects,
     risks,
     actions,
@@ -70,10 +69,10 @@ export const ProjectDetailPage: React.FC = () => {
     deleteAction,
   } = usePortfolio();
 
-  // Resolve target project by URL :id and slice its linked risks, leadership actions, and audit history
+  // Resolve target project across all visible projects so deep links still load even when another department filter is active
   const project = useMemo(
-    () => projects.find((p) => p.id === id) ?? null,
-    [projects, id]
+    () => allVisibleProjects.find((p) => p.id === id) ?? null,
+    [allVisibleProjects, id]
   );
 
   const projectRisks = useMemo(
@@ -112,7 +111,7 @@ export const ProjectDetailPage: React.FC = () => {
     mitigation_plan: '',
     status: 'Open',
     risk_owner: '',
-    target_date: new Date().toISOString().slice(0, 10),
+    target_date: getTodayIso(),
   });
 
   const [actionFormOpen, setActionFormOpen] = useState(false);
@@ -122,7 +121,7 @@ export const ProjectDetailPage: React.FC = () => {
     decision_required: '',
     required_by: '',
     decision_owner: '',
-    due_date: new Date().toISOString().slice(0, 10),
+    due_date: getTodayIso(),
     status: 'Pending Decision',
     impact_if_delayed: '',
   });
@@ -195,7 +194,7 @@ export const ProjectDetailPage: React.FC = () => {
         mitigation_plan: '',
         status: 'Open',
         risk_owner: '',
-        target_date: new Date().toISOString().slice(0, 10),
+        target_date: getTodayIso(),
       });
       setRiskFormOpen(false);
     }
@@ -214,7 +213,7 @@ export const ProjectDetailPage: React.FC = () => {
         decision_required: '',
         required_by: '',
         decision_owner: '',
-        due_date: new Date().toISOString().slice(0, 10),
+        due_date: getTodayIso(),
         status: 'Pending Decision',
         impact_if_delayed: '',
       });
@@ -278,8 +277,8 @@ export const ProjectDetailPage: React.FC = () => {
             <p className="text-[11px] font-semibold uppercase tracking-wide text-gsl-700">
               Priority Score
             </p>
-            <p className="text-2xl font-extrabold text-gsl-900">
-              {project.priority_score.toFixed(2)}
+            <p className="text-2xl font-extrabold tabular-nums text-gsl-900">
+              {Number(project.priority_score || 0).toFixed(2)}
             </p>
             <p className="text-[11px] text-slate-500">Weighted / 5.00</p>
           </div>

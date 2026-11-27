@@ -7,9 +7,9 @@ export default {
       // Custom GSL Forest Green palette (Deep #1B4332, Medium #2D6A4F)
       colors: {
         gsl: {
-          50: '#f0fdf4',
-          100: '#dcfce7',
-          200: '#bbf7d0',
+          50: '#f2faf5',
+          100: '#def4e6',
+          200: '#bce8ce',
           500: '#40916c',
           600: '#2d6a4f',
           700: '#1b4332',
@@ -20,6 +20,10 @@ export default {
       // Default UI font stack prioritizing Inter
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+      },
+      // Hairline card shadow for crisp, calm elevation without heavy drop-shadow clutter
+      boxShadow: {
+        xs: '0 1px 2px 0 rgba(15, 23, 42, 0.04)',
       },
     },
   },

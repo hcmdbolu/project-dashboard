@@ -38,11 +38,8 @@ export const ProjectsByCampusChart: React.FC<ProjectsByCampusChartProps> = ({
   }, [projects]);
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-3">
-        <h3 className="text-sm font-bold text-slate-900">Projects by Campus</h3>
-        <p className="text-xs text-slate-500">Initiative distribution across GSL campuses</p>
-      </div>
+    <div className="flex h-full flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
+      <h3 className="mb-3 text-sm font-semibold text-slate-900">Projects by Campus</h3>
 
       <div className="h-64 w-full">
         <ResponsiveContainer width="100%" height="100%">

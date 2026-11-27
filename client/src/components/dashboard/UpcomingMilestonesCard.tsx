@@ -30,18 +30,11 @@ export const UpcomingMilestonesCard: React.FC<UpcomingMilestonesCardProps> = ({
   }, [projects]);
 
   return (
-    <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-lg bg-gsl-50 p-1.5 text-gsl-700">
-            <CalendarDays className="h-4 w-4" />
-          </span>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Upcoming Milestones</h3>
-            <p className="text-xs text-slate-500">
-              Chronological delivery checkpoints across active initiatives
-            </p>
-          </div>
+    <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <CalendarDays className="h-4 w-4 text-gsl-700" />
+          <h3 className="text-sm font-semibold text-slate-900">Upcoming Milestones</h3>
         </div>
       </div>
 

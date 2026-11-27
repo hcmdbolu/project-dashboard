@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 // Shared KPI attainment formula (handles both higher-better and lower-better SLAs)
 import { computeKpiAttainmentPct } from '../lib/executiveMetrics';
-import { CAMPUSES } from '../lib/formatters';
+import { CAMPUSES, getTodayIso } from '../lib/formatters';
 import { Campus, DepartmentOperationalKpi } from '../types/portfolio';
 
 export const OperationalKpisPage: React.FC = () => {
@@ -45,7 +45,7 @@ export const OperationalKpisPage: React.FC = () => {
   const [targetValue, setTargetValue] = useState('95');
   const [actualValue, setActualValue] = useState('');
   const [higherIsBetter, setHigherIsBetter] = useState(true);
-  const [periodMonth, setPeriodMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [periodMonth, setPeriodMonth] = useState(getTodayIso().slice(0, 7));
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -84,7 +84,7 @@ export const OperationalKpisPage: React.FC = () => {
     setTargetValue('95');
     setActualValue('');
     setHigherIsBetter(true);
-    setPeriodMonth(new Date().toISOString().slice(0, 7));
+    setPeriodMonth(getTodayIso().slice(0, 7));
     setNotes('');
     setModalOpen(true);
   };
@@ -140,26 +140,15 @@ export const OperationalKpisPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Page title and scope filters */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Department Operational Performance KPIs
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Monthly run-the-school SLA, uptime, fleet punctuality, and safety KPIs feeding the
-            15% Operational Performance pillar of the Enterprise Health Score.
-          </p>
-        </div>
-
+    <div className="space-y-5">
+      {/* Compact Scope Filters & Create Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Org-wide roles can switch department filter */}
           {isOrgWide && (
             <select
               value={selectedDepartmentId}
               onChange={(e) => setSelectedDepartmentId(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-gsl-600 focus:bg-white focus:outline-none"
             >
               <option value="ALL">All Departments</option>
               {departments.map((d) => (
@@ -170,11 +159,10 @@ export const OperationalKpisPage: React.FC = () => {
             </select>
           )}
 
-          {/* Campus filter dropdown */}
           <select
             value={campusFilter}
             onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+            className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-gsl-600 focus:bg-white focus:outline-none"
           >
             <option value="ALL">All Campuses</option>
             {CAMPUSES.map((c) => (
@@ -183,42 +171,45 @@ export const OperationalKpisPage: React.FC = () => {
               </option>
             ))}
           </select>
-
-          {/* Show Log KPI button only to Super Admin, Dept Admin, and PMs */}
-          {canCreateProject && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-gsl-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Log Operational KPI
-            </button>
-          )}
         </div>
+
+        {canCreateProject && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Log KPI
+          </button>
+        )}
       </div>
 
       {/* Top 3 summary cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">Tracked SLA Metrics</span>
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Tracked Metrics
+            </span>
             <div className="flex items-center gap-1.5">
-              <Activity className="h-4 w-4 text-gsl-700" />
+              <Activity className="h-3.5 w-3.5 text-gsl-700" />
               <MetricInfoTooltip
-                title="Tracked SLA Metrics"
+                title="Tracked Metrics"
                 description="Count of monthly operational metrics currently visible under your department and campus filters."
                 formula="Count of scoped rows in department_operational_kpis."
               />
             </div>
           </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{filteredKpis.length}</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
+            {filteredKpis.length}
+          </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              Average Target Attainment
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Avg Attainment
             </span>
             <MetricInfoTooltip
               title="Average Target Attainment"
@@ -227,7 +218,7 @@ export const OperationalKpisPage: React.FC = () => {
             />
           </div>
           <p
-            className={`mt-2 text-2xl font-bold ${
+            className={`mt-2 text-2xl font-semibold tabular-nums ${
               avgAttainment >= 90
                 ? 'text-emerald-700'
                 : avgAttainment >= 75
@@ -239,23 +230,25 @@ export const OperationalKpisPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">Metrics Below Target</span>
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Below Target
+            </span>
             <MetricInfoTooltip
               title="Metrics Below Target"
               description="Count of SLA metrics falling below 95% target attainment so operational gaps stand out quickly."
               formula="Count of visible department_operational_kpis where computeKpiAttainmentPct(kpi) < 95."
             />
           </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
             {filteredKpis.filter((k) => computeKpiAttainmentPct(k) < 95).length}
           </p>
         </div>
       </div>
 
       {/* Operational KPI Table */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
         <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
           <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <tr>
@@ -358,10 +351,10 @@ export const OperationalKpisPage: React.FC = () => {
 
       {/* Create / Edit Operational KPI Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+            className="animate-modal-in w-full max-w-lg space-y-4 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">

@@ -54,31 +54,29 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   const remaining = project.approved_budget - project.actual_spend;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[2px]">
       <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-gsl-700 px-6 py-5 text-white">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 bg-white px-6 py-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-bold text-emerald-200">
+              <span className="font-mono text-xs font-semibold text-gsl-700">
                 {project.project_code}
               </span>
-              <span className="rounded bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
-                {departmentName}
-              </span>
-              <span className="rounded bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
-                {project.campus}
-              </span>
-              <span className="rounded bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
-                {project.category}
-              </span>
+              <DepartmentBadge name={departmentName} />
+              <CampusBadge campus={project.campus} />
+              {project.category && (
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                  {project.category}
+                </span>
+              )}
             </div>
-            <h3 className="mt-1.5 text-lg font-bold">{project.name}</h3>
+            <h3 className="mt-1.5 text-base font-semibold text-slate-900">{project.name}</h3>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-emerald-100 hover:bg-white/15"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
             aria-label="Close drawer"
           >
             <X className="h-5 w-5" />
@@ -132,8 +130,8 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
               <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
                 Weighted Priority Score
               </h4>
-              <span className="font-mono text-base font-bold text-gsl-700">
-                {Number(project.priority_score).toFixed(2)} / 5.00
+              <span className="font-mono text-base font-semibold tabular-nums text-gsl-700">
+                {Number(project.priority_score || 0).toFixed(2)} / 5.00
               </span>
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-600 sm:grid-cols-4">

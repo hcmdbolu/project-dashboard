@@ -93,7 +93,8 @@ interface PortfolioContextValue {
     fiscalPeriod: string,
     proposedAmount: number,
     status: 'Draft' | 'Pending Approval',
-    reviewNotes?: string
+    reviewNotes?: string,
+    budgetId?: string
   ) => Promise<boolean>;
   reviewDepartmentBudget: (
     budgetId: string,
@@ -101,6 +102,7 @@ interface PortfolioContextValue {
     approvedAmount: number,
     reviewNotes: string
   ) => Promise<boolean>;
+  deleteDepartmentBudget: (budgetId: string) => Promise<boolean>;
   updateProjectInline: (
     id: string,
     patch: Partial<Pick<Project, 'percent_complete' | 'rag_status' | 'schedule_status'>>
@@ -122,6 +124,52 @@ const PortfolioContext = createContext<PortfolioContextValue | undefined>(undefi
 // Express backend URL used for privileged service-role operations (department/user/executive endpoints)
 const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:4000';
+
+// Coerce optional date form strings so cleared inputs persist as SQL NULL instead of invalid ""
+const normalizeOptionalDate = (value?: string | null): string | null => {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+};
+
+// Normalize numeric Postgres fields (which PostgREST can return as strings) into safe JS numbers
+const normalizeProjectRow = (p: Project): Project => ({
+  ...p,
+  percent_complete: Number(p.percent_complete ?? 0),
+  business_impact: Number(p.business_impact ?? 0),
+  risk_level: Number(p.risk_level ?? 0),
+  urgency: Number(p.urgency ?? 0),
+  strategic_importance: Number(p.strategic_importance ?? 0),
+  priority_score: Number(p.priority_score ?? 0),
+  approved_budget: Number(p.approved_budget ?? 0),
+  actual_spend: Number(p.actual_spend ?? 0),
+  baseline_value: p.baseline_value == null ? 0 : Number(p.baseline_value),
+  target_value: p.target_value == null ? 100 : Number(p.target_value),
+  actual_outcome_value: p.actual_outcome_value == null ? 0 : Number(p.actual_outcome_value),
+  verified_savings_ngn: p.verified_savings_ngn == null ? 0 : Number(p.verified_savings_ngn),
+});
+
+const normalizeBudgetRow = (b: DepartmentBudget): DepartmentBudget => ({
+  ...b,
+  proposed_amount: Number(b.proposed_amount ?? 0),
+  approved_amount: Number(b.approved_amount ?? 0),
+});
+
+const normalizeOperationalKpiRow = (k: DepartmentOperationalKpi): DepartmentOperationalKpi => ({
+  ...k,
+  target_value: Number(k.target_value ?? 0),
+  actual_value: Number(k.actual_value ?? 0),
+});
+
+const normalizeSnapshotRow = (s: HealthScoreSnapshot): HealthScoreSnapshot => ({
+  ...s,
+  overall_score: Number(s.overall_score ?? 0),
+  strategic_score: Number(s.strategic_score ?? 0),
+  delivery_score: Number(s.delivery_score ?? 0),
+  budget_score: Number(s.budget_score ?? 0),
+  risk_score: Number(s.risk_score ?? 0),
+  operational_score: Number(s.operational_score ?? 0),
+});
 
 // Global provider holding normalized tables, scoped projections, and optimistic mutations
 export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -341,8 +389,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setDepartments((deptRes.data ?? []) as Department[]);
       setCategories((catRes.data ?? []) as CategoryItem[]);
       setProfiles((profRes.data ?? []) as Profile[]);
-      setBudgets((budRes.data ?? []) as DepartmentBudget[]);
-      setRawProjects((projRes.data ?? []) as Project[]);
+      setBudgets(((budRes.data ?? []) as DepartmentBudget[]).map(normalizeBudgetRow));
+      setRawProjects(((projRes.data ?? []) as Project[]).map(normalizeProjectRow));
       setProjectOwners((projOwnersRes.data ?? []) as ProjectOwnerEntry[]);
       setProjectDepartmentOwners(
         (projDeptOwnersRes.data ?? []) as ProjectDepartmentOwnerEntry[]
@@ -354,10 +402,14 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setStrategicPillars((pillarRes.data ?? []) as StrategicPillar[]);
       }
       if (!opKpiRes.error) {
-        setRawOperationalKpis((opKpiRes.data ?? []) as DepartmentOperationalKpi[]);
+        setRawOperationalKpis(
+          ((opKpiRes.data ?? []) as DepartmentOperationalKpi[]).map(normalizeOperationalKpiRow)
+        );
       }
       if (!snapshotRes.error) {
-        setHealthSnapshots((snapshotRes.data ?? []) as HealthScoreSnapshot[]);
+        setHealthSnapshots(
+          ((snapshotRes.data ?? []) as HealthScoreSnapshot[]).map(normalizeSnapshotRow)
+        );
       }
     }
     setLoading(false);
@@ -824,29 +876,63 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [isSuperAdmin, pushToast, rawProjects, session?.access_token]
   );
 
-  // Propose or save draft department fiscal budget ceiling
+  // Create or update a department fiscal budget ceiling (updates existing row in place when budgetId or matching period exists)
   const submitDepartmentBudget = useCallback(
     async (
       targetDeptId: string,
       fiscalPeriod: string,
       proposedAmount: number,
       status: 'Draft' | 'Pending Approval',
-      reviewNotes = ''
+      reviewNotes = '',
+      budgetId?: string
     ): Promise<boolean> => {
       if (!canProposeBudgets) {
         pushToast({ type: 'error', title: 'Permission denied' });
         return false;
       }
+
+      // Normalize whitespace so "FY 2026" and "FY  2026" never diverge into duplicate records
+      const normalizedPeriod = fiscalPeriod.trim().replace(/\s+/g, ' ');
+      const effectiveDeptId = isSuperAdmin ? targetDeptId : departmentId ?? targetDeptId;
+
+      // Resolve an existing target record either by explicit budgetId or case-insensitive (dept, period) match
+      const existingById = budgetId ? budgets.find((b) => b.id === budgetId) : undefined;
+      const existingByPeriod = budgets.find(
+        (b) =>
+          b.department_id === effectiveDeptId &&
+          b.fiscal_period.trim().toLowerCase() === normalizedPeriod.toLowerCase()
+      );
+      const targetRecord = existingById ?? existingByPeriod;
+
+      // Prevent editing a budget onto another already-existing (department, fiscal_period) row
+      if (existingById && existingByPeriod && existingByPeriod.id !== existingById.id) {
+        pushToast({
+          type: 'error',
+          title: 'Budget period already exists',
+          message: `A budget already exists for ${getDepartmentName(effectiveDeptId)} (${existingByPeriod.fiscal_period}). Edit that entry instead.`,
+        });
+        return false;
+      }
+
+      // Enforce RLS rule upfront for Department Admins trying to modify an already-approved budget
+      if (!isSuperAdmin && targetRecord?.status === 'Approved') {
+        pushToast({
+          type: 'error',
+          title: 'Budget already approved',
+          message: 'Approved ceilings can only be adjusted by a Super Admin.',
+        });
+        return false;
+      }
+
       if (!isSupabaseConfigured || !supabase) {
         setBudgets((curr) => {
-          const existing = curr.find(
-            (b) => b.department_id === targetDeptId && b.fiscal_period === fiscalPeriod
-          );
-          if (existing) {
+          if (targetRecord) {
             return curr.map((b) =>
-              b.id === existing.id
+              b.id === targetRecord.id
                 ? {
                     ...b,
+                    department_id: effectiveDeptId,
+                    fiscal_period: normalizedPeriod,
                     proposed_amount: proposedAmount,
                     status,
                     review_notes: reviewNotes,
@@ -858,8 +944,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return [
             {
               id: `bud-${Date.now()}`,
-              department_id: targetDeptId,
-              fiscal_period: fiscalPeriod,
+              department_id: effectiveDeptId,
+              fiscal_period: normalizedPeriod,
               proposed_amount: proposedAmount,
               approved_amount: 0,
               status,
@@ -872,17 +958,52 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
         pushToast({
           type: 'success',
-          title: status === 'Pending Approval' ? 'Budget submitted for approval' : 'Draft saved',
+          title: targetRecord
+            ? 'Budget updated'
+            : status === 'Pending Approval'
+            ? 'Budget submitted for approval'
+            : 'Draft saved',
         });
         return true;
       }
 
+      // Perform an explicit in-place UPDATE by primary key when editing or matching an existing budget
+      if (targetRecord) {
+        const { data, error } = await supabase
+          .from('department_budgets')
+          .update({
+            department_id: effectiveDeptId,
+            fiscal_period: normalizedPeriod,
+            proposed_amount: proposedAmount,
+            status,
+            submitted_by: profile?.id ?? null,
+            review_notes: reviewNotes,
+          })
+          .eq('id', targetRecord.id)
+          .select('*')
+          .single();
+
+        if (error) {
+          pushToast({ type: 'error', title: 'Budget update failed', message: error.message });
+          return false;
+        }
+
+        setBudgets((curr) =>
+          curr.map((b) =>
+            b.id === targetRecord.id ? normalizeBudgetRow(data as DepartmentBudget) : b
+          )
+        );
+        pushToast({ type: 'success', title: 'Budget updated' });
+        return true;
+      }
+
+      // Otherwise create a brand-new budget row (using upsert conflict guard for race safety)
       const { data, error } = await supabase
         .from('department_budgets')
         .upsert(
           {
-            department_id: targetDeptId,
-            fiscal_period: fiscalPeriod,
+            department_id: effectiveDeptId,
+            fiscal_period: normalizedPeriod,
             proposed_amount: proposedAmount,
             status,
             submitted_by: profile?.id ?? null,
@@ -898,9 +1019,10 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return false;
       }
 
+      const normalizedBudget = normalizeBudgetRow(data as DepartmentBudget);
       setBudgets((curr) => {
-        const rest = curr.filter((b) => b.id !== data.id);
-        return [data as DepartmentBudget, ...rest];
+        const rest = curr.filter((b) => b.id !== normalizedBudget.id);
+        return [normalizedBudget, ...rest];
       });
       pushToast({
         type: 'success',
@@ -908,7 +1030,31 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       return true;
     },
-    [canProposeBudgets, profile?.id, pushToast]
+    [budgets, canProposeBudgets, departmentId, getDepartmentName, isSuperAdmin, profile?.id, pushToast]
+  );
+
+  // Permanently delete a department budget record (Super Admin only)
+  const deleteDepartmentBudget = useCallback(
+    async (budgetId: string): Promise<boolean> => {
+      if (!isSuperAdmin) {
+        pushToast({ type: 'error', title: 'Super Admin access required' });
+        return false;
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        setBudgets((curr) => curr.filter((b) => b.id !== budgetId));
+        pushToast({ type: 'success', title: 'Budget removed' });
+        return true;
+      }
+      const { error } = await supabase.from('department_budgets').delete().eq('id', budgetId);
+      if (error) {
+        pushToast({ type: 'error', title: 'Delete failed', message: error.message });
+        return false;
+      }
+      setBudgets((curr) => curr.filter((b) => b.id !== budgetId));
+      pushToast({ type: 'success', title: 'Budget removed' });
+      return true;
+    },
+    [isSuperAdmin, pushToast]
   );
 
   // Approve or reject submitted department budget requests (Super Admin only)
@@ -957,7 +1103,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         pushToast({ type: 'error', title: 'Review failed', message: error.message });
         return false;
       }
-      setBudgets((curr) => curr.map((b) => (b.id === budgetId ? (data as DepartmentBudget) : b)));
+      setBudgets((curr) =>
+        curr.map((b) => (b.id === budgetId ? normalizeBudgetRow(data as DepartmentBudget) : b))
+      );
       pushToast({ type: 'success', title: `Department budget ${status.toLowerCase()}` });
       return true;
     },
@@ -1153,10 +1301,15 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         owner_department_ids: _omitDepts,
         ...insertPayload
       } = input;
+      const sanitizedInsert = {
+        ...insertPayload,
+        start_date: normalizeOptionalDate(insertPayload.start_date) ?? undefined,
+        milestone_due_date: normalizeOptionalDate(insertPayload.milestone_due_date),
+      };
       const { data, error } = await supabase
         .from('projects')
         .insert({
-          ...insertPayload,
+          ...sanitizedInsert,
           owner_id: primaryOwnerId,
           project_code: '',
           created_by: profile?.id ?? null,
@@ -1170,7 +1323,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return false;
       }
 
-      const created = data as Project;
+      const created = normalizeProjectRow(data as Project);
       const syncErr = await syncProjectOwnershipInSupabase(
         created.id,
         cleanOwnerIds,
@@ -1231,6 +1384,12 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       const safeFields: Record<string, unknown> = {
         ...deliveryFields,
+        ...(deliveryFields.milestone_due_date !== undefined
+          ? { milestone_due_date: normalizeOptionalDate(deliveryFields.milestone_due_date) }
+          : {}),
+        ...(deliveryFields.start_date !== undefined
+          ? { start_date: normalizeOptionalDate(deliveryFields.start_date) ?? undefined }
+          : {}),
         ...(canManageOwnership && inputDeptId !== undefined
           ? { department_id: inputDeptId }
           : {}),
@@ -1344,7 +1503,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
-      setRawProjects((curr) => curr.map((p) => (p.id === id ? (data as Project) : p)));
+      setRawProjects((curr) =>
+        curr.map((p) => (p.id === id ? normalizeProjectRow(data as Project) : p))
+      );
       pushToast({ type: 'success', title: 'Project saved' });
       return true;
     },
@@ -1429,13 +1590,18 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const cleanDepts = Array.from(new Set((owner_department_ids ?? []).filter(Boolean)));
         const hasCode = Boolean(rawCode && rawCode.trim() !== '');
 
+        const sanitizedRest = {
+          ...rest,
+          start_date: normalizeOptionalDate(rest.start_date) ?? undefined,
+          milestone_due_date: normalizeOptionalDate(rest.milestone_due_date),
+        };
         let savedId: string | null = null;
         if (hasCode) {
           const { data, error } = await supabase
             .from('projects')
             .upsert(
               {
-                ...rest,
+                ...sanitizedRest,
                 project_code: rawCode!.trim(),
                 owner_id: cleanOwners[0] ?? null,
                 updated_by: profile?.id ?? null,
@@ -1453,7 +1619,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const { data, error } = await supabase
             .from('projects')
             .insert({
-              ...rest,
+              ...sanitizedRest,
               owner_id: cleanOwners[0] ?? null,
               project_code: '',
               created_by: profile?.id ?? null,
@@ -1531,9 +1697,13 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const parent = assertProjectEdit(input.project_id);
       if (!parent) return false;
 
+      const cleanRisk = {
+        ...input,
+        target_date: normalizeOptionalDate(input.target_date),
+      };
       if (!isSupabaseConfigured || !supabase) {
         setRawRisks((curr) => [
-          { ...input, id: `r-${Date.now()}`, department_id: parent.department_id },
+          { ...cleanRisk, id: `r-${Date.now()}`, department_id: parent.department_id },
           ...curr,
         ]);
         pushToast({ type: 'success', title: 'Risk logged' });
@@ -1541,7 +1711,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const { data, error } = await supabase
         .from('risks')
-        .insert({ ...input, department_id: parent.department_id })
+        .insert({ ...cleanRisk, department_id: parent.department_id })
         .select('*')
         .single();
       if (error) {
@@ -1560,14 +1730,20 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const existing = rawRisks.find((r) => r.id === id);
       if (!existing || !assertProjectEdit(existing.project_id)) return false;
 
+      const cleanPatch: Partial<RiskInput> = {
+        ...input,
+        ...(input.target_date !== undefined
+          ? { target_date: normalizeOptionalDate(input.target_date) }
+          : {}),
+      };
       if (!isSupabaseConfigured || !supabase) {
-        setRawRisks((curr) => curr.map((r) => (r.id === id ? { ...r, ...input } : r)));
+        setRawRisks((curr) => curr.map((r) => (r.id === id ? { ...r, ...cleanPatch } : r)));
         pushToast({ type: 'success', title: 'Risk updated' });
         return true;
       }
       const { data, error } = await supabase
         .from('risks')
-        .update(input)
+        .update(cleanPatch)
         .eq('id', id)
         .select('*')
         .single();
@@ -1739,7 +1915,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return false;
         }
         setRawOperationalKpis((curr) =>
-          curr.map((k) => (k.id === id ? (data as DepartmentOperationalKpi) : k))
+          curr.map((k) =>
+            k.id === id ? normalizeOperationalKpiRow(data as DepartmentOperationalKpi) : k
+          )
         );
       } else {
         const { data, error } = await supabase
@@ -1754,9 +1932,10 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           pushToast({ type: 'error', title: 'KPI save failed', message: error.message });
           return false;
         }
+        const normalizedKpi = normalizeOperationalKpiRow(data as DepartmentOperationalKpi);
         setRawOperationalKpis((curr) => {
-          const filtered = curr.filter((k) => k.id !== data.id);
-          return [data as DepartmentOperationalKpi, ...filtered];
+          const filtered = curr.filter((k) => k.id !== normalizedKpi.id);
+          return [normalizedKpi, ...filtered];
         });
       }
       pushToast({ type: 'success', title: 'Operational KPI saved' });
@@ -1867,6 +2046,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         deleteDepartment,
         submitDepartmentBudget,
         reviewDepartmentBudget,
+        deleteDepartmentBudget,
         updateProjectInline,
         createProject,
         updateProject,

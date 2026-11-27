@@ -34,11 +34,8 @@ export const ProjectsByCategoryChart: React.FC<ProjectsByCategoryChartProps> = (
   }, [projects]);
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-3">
-        <h3 className="text-sm font-bold text-slate-900">Projects by Category</h3>
-        <p className="text-xs text-slate-500">Strategic domain breakdown</p>
-      </div>
+    <div className="flex h-full flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
+      <h3 className="mb-3 text-sm font-semibold text-slate-900">Projects by Category</h3>
 
       {data.length === 0 ? (
         <div className="flex flex-1 items-center justify-center py-12 text-sm text-slate-400">

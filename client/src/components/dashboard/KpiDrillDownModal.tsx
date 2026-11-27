@@ -191,15 +191,19 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   const deptBudgetRows = useMemo(() => {
     return departments
       .map((dept) => {
-        const budget = budgets.find((b) => b.department_id === dept.id);
+        const deptBudgets = budgets.filter((b) => b.department_id === dept.id);
+        const approvedBudgets = deptBudgets.filter((b) => b.status === 'Approved');
+        const budget = approvedBudgets[0] ?? deptBudgets[0];
         const deptProjects = projects.filter((p) => p.department_id === dept.id);
         const allocated = deptProjects.reduce(
           (s, p) => s + Number(p.approved_budget || 0),
           0
         );
         const spent = deptProjects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
-        const ceiling =
-          budget && budget.status === 'Approved' ? Number(budget.approved_amount) : 0;
+        const ceiling = approvedBudgets.reduce(
+          (s, b) => s + Number(b.approved_amount || 0),
+          0
+        );
         return {
           dept,
           budget,
@@ -350,21 +354,18 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gsl-700 px-6 py-4 text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+      <div className="animate-modal-in flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-6 py-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
-              KPI Drill-Down Report
-            </p>
-            <h3 className="text-lg font-bold">{meta.title}</h3>
-            <p className="text-xs text-emerald-100/85">{meta.subtitle}</p>
+            <h3 className="text-base font-semibold text-slate-900">{meta.title}</h3>
+            <p className="text-xs text-slate-500">{meta.subtitle}</p>
           </div>
           <div className="no-print flex items-center gap-2">
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
             >
               <Download className="h-3.5 w-3.5" />
               CSV
@@ -372,18 +373,18 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-gsl-800 hover:bg-emerald-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
             >
               <Printer className="h-3.5 w-3.5" />
-              Print PDF
+              Print / PDF
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-emerald-100 hover:bg-white/15"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               aria-label="Close modal"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>

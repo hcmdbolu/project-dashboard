@@ -7,6 +7,7 @@ import {
   computePriorityScore,
   formatCurrency,
   getRagLabel,
+  getTodayIso,
   PROCUREMENT_STATUSES,
   RAG_STATUSES,
   SCHEDULE_STATUSES,
@@ -83,13 +84,13 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     problem_solved: '',
     expected_benefit: '',
     savings_efficiency: '',
-    start_date: new Date().toISOString().slice(0, 10),
+    start_date: getTodayIso(),
     percent_complete: 0,
     schedule_status: 'Not Started',
     rag_status: 'Green',
     next_milestone: '',
-    milestone_due_date: new Date().toISOString().slice(0, 10),
-    target_end_date: new Date().toISOString().slice(0, 10),
+    milestone_due_date: getTodayIso(),
+    target_end_date: getTodayIso(),
     pillar_id: canConfigureOutcomes ? strategicPillars[0]?.id ?? null : null,
     target_kpi_name: '',
     baseline_value: 0,
@@ -141,13 +142,12 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         problem_solved: initialProject.problem_solved,
         expected_benefit: initialProject.expected_benefit,
         savings_efficiency: initialProject.savings_efficiency,
-        start_date: initialProject.start_date || new Date().toISOString().slice(0, 10),
+        start_date: initialProject.start_date || getTodayIso(),
         percent_complete: initialProject.percent_complete,
         schedule_status: initialProject.schedule_status,
         rag_status: initialProject.rag_status,
         next_milestone: initialProject.next_milestone,
-        milestone_due_date:
-          initialProject.milestone_due_date || initialProject.target_end_date,
+        milestone_due_date: initialProject.milestone_due_date ?? '',
         target_end_date: initialProject.target_end_date,
         pillar_id: initialProject.pillar_id ?? null,
         target_kpi_name: initialProject.target_kpi_name ?? '',
@@ -285,6 +285,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     setSubmitting(true);
     const ok = await onSubmit({
       ...form,
+      milestone_due_date: form.milestone_due_date ? form.milestone_due_date : null,
       owner_id: form.owner_ids[0] ?? null,
       percent_complete: Math.max(0, Math.min(100, Math.round(form.percent_complete))),
     });
@@ -293,30 +294,25 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold text-slate-900">
-                {initialProject
-                  ? `Edit Project ${initialProject.project_code}`
-                  : 'New Portfolio Project'}
-              </h3>
-              {!initialProject && (
-                <span className="rounded-full bg-gsl-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-gsl-700 ring-1 ring-inset ring-gsl-200">
-                  Auto Code: GSL-PROJECT-XXX
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              Assign department, dynamic category, eligible PM &amp; Owner, and exact Naira budget
-            </p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+      <div className="animate-modal-in max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 px-6 py-4 backdrop-blur">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-base font-semibold text-slate-900">
+              {initialProject
+                ? `Edit ${initialProject.project_code}`
+                : 'New Project'}
+            </h3>
+            {!initialProject && (
+              <span className="rounded-md bg-gsl-50 px-2 py-0.5 font-mono text-[11px] font-medium text-gsl-700 ring-1 ring-inset ring-gsl-200/80">
+                Auto ID
+              </span>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
           </button>

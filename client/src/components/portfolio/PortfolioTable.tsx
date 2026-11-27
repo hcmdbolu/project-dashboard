@@ -105,10 +105,10 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
   );
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs">
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-          <thead className="bg-slate-50 text-xs">
+        <table className="min-w-full divide-y divide-slate-200/80 text-left text-sm">
+          <thead className="bg-slate-50/70 text-[11px]">
             <tr>
               <th className="whitespace-nowrap px-4 py-3.5">
                 <SortButton field="project_code" label="Project" />

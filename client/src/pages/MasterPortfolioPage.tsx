@@ -6,11 +6,10 @@ import { PortfolioTable } from '../components/portfolio/PortfolioTable';
 import { PortfolioToolbar } from '../components/portfolio/PortfolioToolbar';
 import { ProjectDetailDrawer } from '../components/portfolio/ProjectDetailDrawer';
 import { ProjectFormModal } from '../components/portfolio/ProjectFormModal';
-import { RagLegend } from '../components/ui/Badges';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { formatCurrency, getRagLabel } from '../lib/formatters';
+import { formatCurrency, getRagLabel, getTodayIso } from '../lib/formatters';
 import { Campus, Project, ProjectInput, RagStatus } from '../types/portfolio';
 
 export const MasterPortfolioPage: React.FC = () => {
@@ -37,7 +36,6 @@ export const MasterPortfolioPage: React.FC = () => {
     actions,
     selectedDepartmentId,
     setSelectedDepartmentId,
-    activeDepartment,
     getDepartmentName,
     createCategory,
     updateProjectInline,
@@ -186,9 +184,9 @@ export const MasterPortfolioPage: React.FC = () => {
       p.project_manager_name || '',
       (p.owner_names ?? []).join('; '),
       (p.owner_department_names ?? []).join('; '),
-      String(p.approved_budget),
-      String(p.actual_spend),
-      p.priority_score.toFixed(2),
+      String(Number(p.approved_budget || 0)),
+      String(Number(p.actual_spend || 0)),
+      Number(p.priority_score || 0).toFixed(2),
       p.schedule_status,
       p.target_end_date,
       p.next_milestone || '',
@@ -203,7 +201,7 @@ export const MasterPortfolioPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `gsl-portfolio-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `gsl-portfolio-${getTodayIso()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -215,36 +213,13 @@ export const MasterPortfolioPage: React.FC = () => {
     : departmentId;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            {isOwnerScoped
-              ? 'My Assigned Projects'
-              : activeDepartment
-              ? `${activeDepartment.name} — Master Portfolio`
-              : 'Enterprise Master Project Portfolio'}
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {isOwnerScoped
-              ? 'Scoped to projects assigned to your account. Update progress and status inline.'
-              : 'Interactive project tracker with multi-department governance, inline updates, Excel import, and full lifecycle CRUD.'}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-right shadow-sm">
-          <p className="text-[11px] font-medium text-slate-500">Filtered Budget</p>
-          <p className="text-sm font-bold text-gsl-700">
-            {formatCurrency(filteredBudgetTotal)}
-          </p>
-        </div>
-      </div>
-
+    <div className="space-y-4">
       {isOwnerScoped && (
-        <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900">
-          <Filter className="h-4 w-4 shrink-0 text-blue-700" />
+        <div className="flex items-center gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-2 text-xs text-blue-900">
+          <Filter className="h-3.5 w-3.5 shrink-0 text-blue-600" />
           <span>
-            Displaying the <strong>{projects.length}</strong> project(s) assigned to{' '}
-            <strong>{profile?.full_name}</strong> or shared with your department.
+            Scoped to <strong>{projects.length}</strong> assigned or shared project(s) for{' '}
+            <strong>{profile?.full_name}</strong>.
           </span>
         </div>
       )}
@@ -272,11 +247,8 @@ export const MasterPortfolioPage: React.FC = () => {
         onExportCsv={handleExportCsv}
         totalFiltered={filtered.length}
         totalCount={projects.length}
+        filteredBudgetLabel={formatCurrency(filteredBudgetTotal)}
       />
-
-      <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-        <RagLegend />
-      </div>
 
       <PortfolioTable
         projects={filtered}

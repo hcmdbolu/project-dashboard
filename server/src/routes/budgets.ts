@@ -72,13 +72,50 @@ router.post(
         return;
       }
 
+      const normalizedPeriod = parsed.data.fiscal_period.trim().replace(/\s+/g, ' ');
       const supabase = getSupabaseAdmin();
+
+      // Match existing row case-insensitively before creating a new one so spacing/casing never duplicates budgets
+      const { data: existingRows, error: lookupErr } = await supabase
+        .from('department_budgets')
+        .select('id, fiscal_period, status')
+        .eq('department_id', departmentId);
+
+      if (lookupErr) throw lookupErr;
+
+      const matched = (existingRows ?? []).find(
+        (b) => b.fiscal_period.trim().toLowerCase() === normalizedPeriod.toLowerCase()
+      );
+
+      if (matched) {
+        if (req.user?.role === 'Department Admin' && matched.status === 'Approved') {
+          res.status(403).json({ error: 'Approved budgets can only be modified by a Super Admin.' });
+          return;
+        }
+        const { data, error } = await supabase
+          .from('department_budgets')
+          .update({
+            fiscal_period: normalizedPeriod,
+            proposed_amount: parsed.data.proposed_amount,
+            status: parsed.data.status,
+            submitted_by: req.user?.id,
+            review_notes: parsed.data.review_notes,
+          })
+          .eq('id', matched.id)
+          .select('*')
+          .single();
+
+        if (error) throw error;
+        res.status(200).json({ budget: data });
+        return;
+      }
+
       const { data, error } = await supabase
         .from('department_budgets')
         .upsert(
           {
             department_id: departmentId,
-            fiscal_period: parsed.data.fiscal_period,
+            fiscal_period: normalizedPeriod,
             proposed_amount: parsed.data.proposed_amount,
             status: parsed.data.status,
             submitted_by: req.user?.id,
@@ -96,6 +133,88 @@ router.post(
     }
   }
 );
+
+// PATCH /api/budgets/:id — updates an existing budget row in place by primary key without creating duplicates
+router.patch(
+  '/:id',
+  requireRole(['Super Admin', 'Department Admin']),
+  async (req, res, next) => {
+    try {
+      const parsed = upsertBudgetSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid budget payload', details: parsed.error.flatten() });
+        return;
+      }
+
+      const supabase = getSupabaseAdmin();
+      const { data: existing, error: fetchErr } = await supabase
+        .from('department_budgets')
+        .select('*')
+        .eq('id', req.params.id)
+        .maybeSingle();
+
+      if (fetchErr) throw fetchErr;
+      if (!existing) {
+        res.status(404).json({ error: 'Budget not found.' });
+        return;
+      }
+
+      if (req.user?.role === 'Department Admin') {
+        if (existing.department_id !== req.user.departmentId) {
+          res.status(403).json({ error: 'Cannot update budgets outside your department.' });
+          return;
+        }
+        if (existing.status === 'Approved') {
+          res.status(403).json({ error: 'Approved budgets can only be modified by a Super Admin.' });
+          return;
+        }
+      }
+
+      const targetDeptId =
+        req.user?.role === 'Department Admin'
+          ? existing.department_id
+          : parsed.data.department_id;
+      const normalizedPeriod = parsed.data.fiscal_period.trim().replace(/\s+/g, ' ');
+
+      const { data, error } = await supabase
+        .from('department_budgets')
+        .update({
+          department_id: targetDeptId,
+          fiscal_period: normalizedPeriod,
+          proposed_amount: parsed.data.proposed_amount,
+          status: parsed.data.status,
+          submitted_by: req.user?.id,
+          review_notes: parsed.data.review_notes,
+        })
+        .eq('id', req.params.id)
+        .select('*')
+        .single();
+
+      if (error) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      res.json({ budget: data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/budgets/:id — Super Admin removes an unwanted or duplicate budget row
+router.delete('/:id', requireRole(['Super Admin']), async (req, res, next) => {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase.from('department_budgets').delete().eq('id', req.params.id);
+    if (error) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    res.json({ deletedId: req.params.id });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // PATCH /api/budgets/:id/review — Super Admin approves (sets ceiling) or rejects a proposal
 router.patch(

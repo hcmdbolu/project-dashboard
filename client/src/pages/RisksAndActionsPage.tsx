@@ -12,7 +12,7 @@ import {
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { BLOCKER_CATEGORIES, formatDate, isPastDue } from '../lib/formatters';
+import { BLOCKER_CATEGORIES, formatDate, getTodayIso, isPastDue } from '../lib/formatters';
 import {
   ActionStatus,
   BlockerCategory,
@@ -71,7 +71,7 @@ export const RisksAndActionsPage: React.FC = () => {
     mitigation_plan: '',
     status: 'Open',
     risk_owner: '',
-    target_date: new Date().toISOString().slice(0, 10),
+    target_date: getTodayIso(),
     blocker_category: 'Technical / Scope',
   });
 
@@ -80,7 +80,7 @@ export const RisksAndActionsPage: React.FC = () => {
     decision_required: '',
     required_by: '',
     decision_owner: '',
-    due_date: new Date().toISOString().slice(0, 10),
+    due_date: getTodayIso(),
     status: 'Pending Decision',
     impact_if_delayed: '',
     blocker_category: 'Leadership Decision',
@@ -150,7 +150,8 @@ export const RisksAndActionsPage: React.FC = () => {
         mitigation_plan: '',
         status: 'Open',
         risk_owner: '',
-        target_date: new Date().toISOString().slice(0, 10),
+        target_date: getTodayIso(),
+        blocker_category: 'Technical / Scope',
       });
     }
   };
@@ -170,9 +171,10 @@ export const RisksAndActionsPage: React.FC = () => {
         decision_required: '',
         required_by: '',
         decision_owner: '',
-        due_date: new Date().toISOString().slice(0, 10),
+        due_date: getTodayIso(),
         status: 'Pending Decision',
         impact_if_delayed: '',
+        blocker_category: 'Leadership Decision',
       });
     }
   };
@@ -189,96 +191,87 @@ export const RisksAndActionsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Risks, Dependencies &amp; Leadership Actions
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Centralized governance registers scoped by department and project ownership.
-          </p>
-        </div>
-
-        {editableProjects.length > 0 && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleOpenRiskModal}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Log Risk
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenActionModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-gsl-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Log Leadership Action
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Tabs & Status Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-2">
+    <div className="space-y-4">
+      {/* Unified Tabs, Status Filter & Actions Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTab('risks')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               tab === 'risks'
-                ? 'bg-gsl-700 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-gsl-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <ShieldAlert className="h-4 w-4" />
-            Risks &amp; Dependencies ({risks.length})
+            <ShieldAlert className="h-3.5 w-3.5" />
+            Risks ({risks.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('actions')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               tab === 'actions'
-                ? 'bg-gsl-700 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-gsl-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <CheckSquare className="h-4 w-4" />
+            <CheckSquare className="h-3.5 w-3.5" />
             Leadership Actions ({actions.length})
           </button>
         </div>
 
-        {tab === 'risks' ? (
-          <select
-            value={riskFilter}
-            onChange={(e) => setRiskFilter(e.target.value as RiskStatus | 'ALL')}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
-          >
-            <option value="ALL">All Risk Statuses</option>
-            <option value="Open">Open</option>
-            <option value="Mitigated">Mitigated</option>
-            <option value="Closed">Closed</option>
-          </select>
-        ) : (
-          <select
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value as ActionStatus | 'ALL')}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
-          >
-            <option value="ALL">All Action Statuses</option>
-            <option value="Pending Decision">Pending Decision</option>
-            <option value="In Review">In Review</option>
-            <option value="Overdue">Overdue</option>
-            <option value="Closed">Closed</option>
-          </select>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === 'risks' ? (
+            <select
+              value={riskFilter}
+              onChange={(e) => setRiskFilter(e.target.value as RiskStatus | 'ALL')}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="Open">Open</option>
+              <option value="Mitigated">Mitigated</option>
+              <option value="Closed">Closed</option>
+            </select>
+          ) : (
+            <select
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value as ActionStatus | 'ALL')}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="Pending Decision">Pending Decision</option>
+              <option value="In Review">In Review</option>
+              <option value="Overdue">Overdue</option>
+              <option value="Closed">Closed</option>
+            </select>
+          )}
+
+          {editableProjects.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={handleOpenRiskModal}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Log Risk
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenActionModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Log Action
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {tab === 'risks' ? (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               <tr>
@@ -382,7 +375,7 @@ export const RisksAndActionsPage: React.FC = () => {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               <tr>
@@ -502,10 +495,10 @@ export const RisksAndActionsPage: React.FC = () => {
 
       {/* Modal: Log Risk */}
       {riskModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleSaveRisk}
-            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+            className="animate-modal-in w-full max-w-lg space-y-4 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl"
           >
             <h3 className="text-base font-bold text-slate-900">
               Log Risk or Dependency
@@ -638,10 +631,10 @@ export const RisksAndActionsPage: React.FC = () => {
 
       {/* Modal: Log Leadership Action */}
       {actionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleSaveAction}
-            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+            className="animate-modal-in w-full max-w-lg space-y-4 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl"
           >
             <h3 className="text-base font-bold text-slate-900">
               Log Leadership Action

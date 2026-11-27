@@ -55,7 +55,7 @@ export const MetricInfoTooltip: React.FC<MetricInfoTooltipProps> = ({
       {open && (
         <div
           role="tooltip"
-          className={`pointer-events-none absolute top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700 bg-slate-900 p-3 text-left text-white shadow-xl ${
+          className={`animate-fade-in pointer-events-none absolute top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700/90 bg-slate-900/95 p-3 text-left text-white shadow-xl backdrop-blur-sm ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >

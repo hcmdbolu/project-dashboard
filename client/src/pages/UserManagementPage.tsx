@@ -1,11 +1,7 @@
 // RBAC user provisioning and role/department/campus administration page backed by Express Admin API
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Shield, Trash2, X } from 'lucide-react';
-import {
-  CampusBadge,
-  DepartmentBadge,
-  RoleBadge,
-} from '../components/ui/Badges';
+import { DepartmentBadge } from '../components/ui/Badges';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
@@ -201,22 +197,29 @@ export const UserManagementPage: React.FC = () => {
   const handleUpdateUser = async (
     targetUser: Profile,
     nextRole: AppRole,
-    nextDeptId: string | null
+    nextDeptId: string | null,
+    nextCampus: Campus = targetUser.campus
   ) => {
     const resolvedDept = roleRequiresDepartment(nextRole) ? nextDeptId : null;
+    const campusOnlyChange =
+      nextRole === targetUser.role &&
+      resolvedDept === targetUser.department_id &&
+      nextCampus !== targetUser.campus;
 
     if (isDemoMode) {
       setUsers((prev) =>
         prev.map((u) =>
           u.id === targetUser.id
-            ? { ...u, role: nextRole, department_id: resolvedDept }
+            ? { ...u, role: nextRole, department_id: resolvedDept, campus: nextCampus }
             : u
         )
       );
       pushToast({
         type: 'success',
-        title: 'User Updated (Demo)',
-        message: `${targetUser.full_name} updated to ${nextRole}.`,
+        title: campusOnlyChange ? 'Campus Updated' : 'User Updated',
+        message: campusOnlyChange
+          ? `${targetUser.full_name} assigned to ${nextCampus}.`
+          : `${targetUser.full_name} updated to ${nextRole}.`,
       });
       return;
     }
@@ -231,17 +234,20 @@ export const UserManagementPage: React.FC = () => {
         body: JSON.stringify({
           role: nextRole,
           department_id: resolvedDept,
+          campus: nextCampus,
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Role update failed.');
+      if (!res.ok) throw new Error(json.error || 'User update failed.');
       setUsers((prev) =>
         prev.map((u) => (u.id === targetUser.id ? { ...u, ...json.user } : u))
       );
       pushToast({
         type: 'success',
-        title: 'Access Updated',
-        message: `${targetUser.full_name} is now ${nextRole}.`,
+        title: campusOnlyChange ? 'Campus Updated' : 'Access Updated',
+        message: campusOnlyChange
+          ? `${targetUser.full_name} assigned to ${nextCampus}.`
+          : `${targetUser.full_name} is now ${nextRole}.`,
       });
       await refreshAll();
     } catch (err) {
@@ -292,66 +298,24 @@ export const UserManagementPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            User &amp; Role Administration
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {isSuperAdmin
-              ? 'Manage school-wide user accounts, 5-tier RBAC roles, and department assignments.'
-              : `Scoped to ${getDepartmentName(departmentId)} — manage Department Admins, Project Managers, and Project Owners in your department.`}
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
+        <span className="text-xs font-medium tabular-nums text-slate-500">
+          {users.length} account{users.length === 1 ? '' : 's'}
+          {!isSuperAdmin ? ` · ${getDepartmentName(departmentId)}` : ''}
+        </span>
 
         <button
           type="button"
           onClick={handleOpenCreate}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-gsl-800"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
         >
           <Plus className="h-3.5 w-3.5" />
-          Add User Account
+          Add User
         </button>
       </div>
 
-      {/* Role Reference Strip */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
-        {[
-          {
-            role: 'Super Admin' as AppRole,
-            summary: 'Global control across departments, budgets, and users.',
-          },
-          {
-            role: 'Executive' as AppRole,
-            summary: 'School-wide read-only visibility across all portfolios.',
-          },
-          {
-            role: 'Department Admin' as AppRole,
-            summary: 'Full CRUD, budgets, and user management in own dept.',
-          },
-          {
-            role: 'Project Manager' as AppRole,
-            summary: 'Creates & edits projects, risks, actions in own dept.',
-          },
-          {
-            role: 'Project Owner' as AppRole,
-            summary: 'Scoped strictly to own assigned projects; no /reports.',
-          },
-        ].map((item) => (
-          <div
-            key={item.role}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"
-          >
-            <RoleBadge role={item.role} />
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
-              {item.summary}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
         <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
           <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <tr>
@@ -424,7 +388,26 @@ export const UserManagementPage: React.FC = () => {
                       )}
                     </td>
                     <td className="px-4 py-3.5">
-                      <CampusBadge campus={u.campus} />
+                      <select
+                        aria-label={`Change campus for ${u.full_name}`}
+                        value={u.campus}
+                        disabled={lockedByDeptAdmin}
+                        onChange={(e) =>
+                          handleUpdateUser(
+                            u,
+                            u.role,
+                            u.department_id,
+                            e.target.value as Campus
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition focus:border-gsl-600 focus:outline-none disabled:opacity-60"
+                      >
+                        {CAMPUSES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="px-4 py-3.5">
                       <select
@@ -474,10 +457,10 @@ export const UserManagementPage: React.FC = () => {
 
       {/* Create User Modal */}
       {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleCreateUser}
-            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+            className="animate-modal-in w-full max-w-md space-y-4 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">

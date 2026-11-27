@@ -325,26 +325,21 @@ export const ExcelImportModal: React.FC<ExcelImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-gsl-700 px-6 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <FileSpreadsheet className="h-5 w-5 text-emerald-200" />
-            <div>
-              <h3 className="text-base font-bold">
-                Import Projects from Excel (.xlsx / .csv)
-              </h3>
-              <p className="text-xs text-emerald-100/85">
-                Leave Project Code blank to auto-generate GSL-PROJECT-XXX
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+      <div className="animate-modal-in flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <FileSpreadsheet className="h-4 w-4 text-gsl-700" />
+            <h3 className="text-sm font-semibold text-slate-900">
+              Import Projects (.xlsx / .csv)
+            </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-emerald-100 hover:bg-white/15"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 

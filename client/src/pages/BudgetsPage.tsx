@@ -5,11 +5,13 @@ import {
   Coins,
   Plus,
   Send,
+  Trash2,
   Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import { BudgetStatusBadge, DepartmentBadge } from '../components/ui/Badges';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
@@ -34,12 +36,14 @@ export const BudgetsPage: React.FC = () => {
     getProfileName,
     submitDepartmentBudget,
     reviewDepartmentBudget,
+    deleteDepartmentBudget,
   } = usePortfolio();
 
-  // Modal state for submitting a department budget proposal (Draft or Pending Approval)
+  // Proposal modal state; editingBudget tracks an existing record so updates always modify it in place
   const [proposalOpen, setProposalOpen] = useState(false);
+  const [editingBudget, setEditingBudget] = useState<DepartmentBudget | null>(null);
   const [proposalDeptId, setProposalDeptId] = useState<string>('');
-  const [fiscalPeriod, setFiscalPeriod] = useState<string>('FY 2026');
+  const [fiscalPeriod, setFiscalPeriod] = useState<string>('2026/2027 Session');
   const [proposedAmount, setProposedAmount] = useState<string>('');
   const [proposalNotes, setProposalNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
@@ -53,7 +57,11 @@ export const BudgetsPage: React.FC = () => {
   const [reviewNotesInput, setReviewNotesInput] = useState<string>('');
   const [reviewBusy, setReviewBusy] = useState(false);
 
-  // Scope visible budget rows by user role and active department filter, newest fiscal period first
+  // Delete confirmation modal state (Super Admin only)
+  const [deleteTarget, setDeleteTarget] = useState<DepartmentBudget | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Scope visible budget rows by role and active department filter, sorted consistently by period desc then department
   const visibleBudgets = useMemo(() => {
     const scoped = isOrgWide
       ? selectedDepartmentId === 'ALL'
@@ -61,12 +69,14 @@ export const BudgetsPage: React.FC = () => {
         : budgets.filter((b) => b.department_id === selectedDepartmentId)
       : budgets.filter((b) => b.department_id === departmentId);
 
-    return [...scoped].sort((a, b) =>
-      `${b.fiscal_period}-${a.department_id}`.localeCompare(
-        `${a.fiscal_period}-${b.department_id}`
-      )
-    );
-  }, [budgets, isOrgWide, selectedDepartmentId, departmentId]);
+    return [...scoped].sort((a, b) => {
+      const periodCmp = b.fiscal_period.localeCompare(a.fiscal_period);
+      if (periodCmp !== 0) return periodCmp;
+      return getDepartmentName(a.department_id).localeCompare(
+        getDepartmentName(b.department_id)
+      );
+    });
+  }, [budgets, isOrgWide, selectedDepartmentId, departmentId, getDepartmentName]);
 
   // Compute approved fiscal ceiling, project allocations, spend, and unallocated reserve for top summary cards
   const metrics = useMemo(() => {
@@ -115,6 +125,7 @@ export const BudgetsPage: React.FC = () => {
     departmentId,
   ]);
 
+  // Index project allocations & spend by department ID
   const allocatedByDept = useMemo(() => {
     const map = new Map<string, { allocated: number; spend: number }>();
     allVisibleProjects.forEach((p) => {
@@ -127,31 +138,53 @@ export const BudgetsPage: React.FC = () => {
     return map;
   }, [allVisibleProjects]);
 
-  // Open the proposal drawer pre-filled for an existing draft/rejected envelope or blank for a new period
-  const openNewProposal = (prefill?: DepartmentBudget) => {
-    if (prefill) {
-      setProposalDeptId(prefill.department_id);
-      setFiscalPeriod(prefill.fiscal_period);
-      setProposedAmount(String(prefill.proposed_amount));
-      setProposalNotes(prefill.review_notes || '');
+  // Detect if a newly typed (department, period) matches an already existing row
+  const matchingExistingBudget = useMemo(() => {
+    const norm = fiscalPeriod.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!proposalDeptId || !norm) return null;
+    return (
+      budgets.find(
+        (b) =>
+          b.department_id === proposalDeptId &&
+          b.fiscal_period.trim().toLowerCase() === norm &&
+          b.id !== editingBudget?.id
+      ) ?? null
+    );
+  }, [budgets, editingBudget?.id, fiscalPeriod, proposalDeptId]);
+
+  // Open modal either to edit an existing budget in place or propose a new period
+  const openProposalModal = (existing?: DepartmentBudget) => {
+    if (existing) {
+      setEditingBudget(existing);
+      setProposalDeptId(existing.department_id);
+      setFiscalPeriod(existing.fiscal_period);
+      setProposedAmount(String(existing.proposed_amount));
+      setProposalNotes(existing.review_notes || '');
     } else {
+      setEditingBudget(null);
       const defaultDept = isSuperAdmin
         ? selectedDepartmentId !== 'ALL'
           ? selectedDepartmentId
           : departments[0]?.id ?? ''
         : departmentId ?? '';
+      const latestPeriod = budgets[0]?.fiscal_period || '2026/2027 Session';
       setProposalDeptId(defaultDept);
-      setFiscalPeriod('FY 2026');
+      setFiscalPeriod(latestPeriod);
       setProposedAmount('');
       setProposalNotes('');
     }
     setProposalOpen(true);
   };
 
-  // Validate non-negative proposal amount and submit Draft or Pending Approval status
+  // Validate amount and update existing budget (via editingBudget.id) or create a new budget row
   const handleProposalSubmit = async (status: 'Draft' | 'Pending Approval') => {
     const parsedAmount = Number(proposedAmount);
-    if (!proposalDeptId || !fiscalPeriod.trim() || !Number.isFinite(parsedAmount) || parsedAmount < 0) {
+    if (
+      !proposalDeptId ||
+      !fiscalPeriod.trim() ||
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount < 0
+    ) {
       return;
     }
     setSubmitting(true);
@@ -160,11 +193,13 @@ export const BudgetsPage: React.FC = () => {
       fiscalPeriod.trim(),
       parsedAmount,
       status,
-      proposalNotes.trim()
+      proposalNotes.trim(),
+      editingBudget?.id
     );
     setSubmitting(false);
     if (ok) {
       setProposalOpen(false);
+      setEditingBudget(null);
     }
   };
 
@@ -203,28 +238,25 @@ export const BudgetsPage: React.FC = () => {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Department Budgets &amp; Ceilings
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {isSuperAdmin
-              ? 'Review, approve, or adjust annual Naira budget ceilings across operational departments.'
-              : canProposeBudgets
-              ? 'Propose department budget ceilings and track Super Admin approvals against project allocations.'
-              : 'School-wide visibility into approved department budget ceilings and actual portfolio utilization.'}
-          </p>
-        </div>
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    const ok = await deleteDepartmentBudget(deleteTarget.id);
+    setDeleting(false);
+    if (ok) setDeleteTarget(null);
+  };
 
+  return (
+    <div className="space-y-5">
+      {/* Compact action bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {isOrgWide && (
             <select
               value={selectedDepartmentId}
               onChange={(e) => setSelectedDepartmentId(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
+              aria-label="Filter budgets by department"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs focus:border-gsl-600 focus:outline-none"
             >
               <option value="ALL">All Departments</option>
               {departments.map((d) => (
@@ -234,25 +266,29 @@ export const BudgetsPage: React.FC = () => {
               ))}
             </select>
           )}
-          {canProposeBudgets && (
-            <button
-              type="button"
-              onClick={() => openNewProposal()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-gsl-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Propose Department Budget
-            </button>
-          )}
+          <span className="text-xs text-slate-500">
+            {visibleBudgets.length} {visibleBudgets.length === 1 ? 'record' : 'records'}
+          </span>
         </div>
+
+        {canProposeBudgets && (
+          <button
+            type="button"
+            onClick={() => openProposalModal()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-gsl-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Propose Budget
+          </button>
+        )}
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              Approved Budget Ceiling
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Approved Ceiling
             </span>
             <div className="flex items-center gap-1.5">
               <Wallet className="h-4 w-4 text-gsl-700" />
@@ -263,21 +299,23 @@ export const BudgetsPage: React.FC = () => {
               />
             </div>
           </div>
-          <p className="mt-2 text-xl font-bold text-slate-900">
+          <p className="mt-2.5 text-2xl font-bold tabular-nums tracking-tight text-slate-900">
             {formatCurrency(metrics.totalCeiling)}
           </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            {metrics.pendingCount} proposal(s) awaiting approval
-          </p>
+          {metrics.pendingCount > 0 && (
+            <p className="mt-1 text-[11px] font-medium text-amber-700">
+              {metrics.pendingCount} awaiting approval
+            </p>
+          )}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Allocated to Projects
             </span>
             <div className="flex items-center gap-1.5">
-              <Coins className="h-4 w-4 text-blue-600" />
+              <Coins className="h-4 w-4 text-slate-600" />
               <MetricInfoTooltip
                 title="Allocated to Projects"
                 description="Combined project-level approved budgets across initiatives in the active department scope."
@@ -285,18 +323,15 @@ export const BudgetsPage: React.FC = () => {
               />
             </div>
           </div>
-          <p className="mt-2 text-xl font-bold text-slate-900">
+          <p className="mt-2.5 text-2xl font-bold tabular-nums tracking-tight text-slate-900">
             {formatCurrency(metrics.totalAllocated)}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            Sum of project budgets in scope
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              Actual Spend to Date
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Actual Spend
             </span>
             <MetricInfoTooltip
               title="Actual Spend to Date"
@@ -304,20 +339,20 @@ export const BudgetsPage: React.FC = () => {
               formula="SUM(actual_spend) across scoped projects; percentage = (Actual Spend ÷ Allocated) × 100%."
             />
           </div>
-          <p className="mt-2 text-xl font-bold text-slate-900">
+          <p className="mt-2.5 text-2xl font-bold tabular-nums tracking-tight text-slate-900">
             {formatCurrency(metrics.totalSpend)}
           </p>
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="mt-1 text-[11px] tabular-nums text-slate-500">
             {metrics.totalAllocated > 0
-              ? `${Math.round((metrics.totalSpend / metrics.totalAllocated) * 100)}% of allocated`
-              : '0% of allocated'}
+              ? `${Math.round((metrics.totalSpend / metrics.totalAllocated) * 100)}% utilized`
+              : '0% utilized'}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              Unallocated Ceiling Reserve
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Unallocated Reserve
             </span>
             <MetricInfoTooltip
               title="Unallocated Ceiling Reserve"
@@ -326,38 +361,35 @@ export const BudgetsPage: React.FC = () => {
             />
           </div>
           <p
-            className={`mt-2 text-xl font-bold ${
+            className={`mt-2.5 text-2xl font-bold tabular-nums tracking-tight ${
               metrics.unallocatedReserve < 0 ? 'text-red-600' : 'text-emerald-700'
             }`}
           >
             {formatCurrency(metrics.unallocatedReserve)}
           </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            Ceiling minus allocated project budgets
-          </p>
         </div>
       </div>
 
       {/* Budgets Table */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-          <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
+        <table className="min-w-full divide-y divide-slate-200/80 text-left text-xs">
+          <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Department</th>
-              <th className="px-4 py-3">Fiscal Period</th>
-              <th className="px-4 py-3">Proposed (NGN)</th>
-              <th className="px-4 py-3">Approved Ceiling</th>
-              <th className="px-4 py-3">Project Allocations</th>
+              <th className="px-4 py-3">Period</th>
+              <th className="px-4 py-3 text-right">Proposed</th>
+              <th className="px-4 py-3 text-right">Approved Ceiling</th>
+              <th className="px-4 py-3 text-right">Allocated / Spend</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Governance Notes</th>
+              <th className="px-4 py-3">Notes</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {visibleBudgets.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
-                  No department budget proposals found in this scope.
+                <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                  No department budgets recorded yet.
                 </td>
               </tr>
             ) : (
@@ -368,10 +400,15 @@ export const BudgetsPage: React.FC = () => {
                 };
                 const overCeiling =
                   budget.status === 'Approved' &&
-                  deptStats.allocated > budget.approved_amount;
+                  deptStats.allocated > Number(budget.approved_amount || 0);
+                // Department Admins may only update non-approved proposals (matching DB RLS); Super Admin can update any row
+                const canUpdateRow =
+                  canProposeBudgets &&
+                  (isSuperAdmin ||
+                    (budget.department_id === departmentId && budget.status !== 'Approved'));
 
                 return (
-                  <tr key={budget.id} className="hover:bg-slate-50/75">
+                  <tr key={budget.id} className="transition-colors hover:bg-slate-50/70">
                     <td className="px-4 py-3.5 align-top">
                       <DepartmentBadge
                         name={getDepartmentName(budget.department_id)}
@@ -380,13 +417,13 @@ export const BudgetsPage: React.FC = () => {
                     <td className="whitespace-nowrap px-4 py-3.5 align-top font-semibold text-slate-900">
                       {budget.fiscal_period}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top font-medium text-slate-700">
-                      {formatCurrency(budget.proposed_amount)}
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-medium tabular-nums text-slate-700">
+                      {formatCurrency(Number(budget.proposed_amount || 0))}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top font-bold text-gsl-800">
-                      {formatCurrency(budget.approved_amount)}
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-semibold tabular-nums text-gsl-800">
+                      {formatCurrency(Number(budget.approved_amount || 0))}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top tabular-nums">
                       <p
                         className={`font-semibold ${
                           overCeiling ? 'text-red-600' : 'text-slate-900'
@@ -395,39 +432,38 @@ export const BudgetsPage: React.FC = () => {
                         {formatCurrency(deptStats.allocated)}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Spend: {formatCurrency(deptStats.spend)}
+                        {formatCurrency(deptStats.spend)} spent
                       </p>
                     </td>
                     <td className="px-4 py-3.5 align-top">
                       <BudgetStatusBadge status={budget.status} />
                     </td>
                     <td className="max-w-xs px-4 py-3.5 align-top text-slate-600">
-                      <p>{budget.review_notes || '—'}</p>
+                      <p className="line-clamp-2">{budget.review_notes || '—'}</p>
                       {budget.submitted_by && (
-                        <p className="mt-1 text-[10px] text-slate-400">
-                          Submitted by {getProfileName(budget.submitted_by)}
+                        <p className="mt-0.5 text-[10px] text-slate-400">
+                          {getProfileName(budget.submitted_by)}
                         </p>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
                       <div className="inline-flex items-center gap-1.5">
-                        {canProposeBudgets &&
-                          (isSuperAdmin || budget.department_id === departmentId) && (
-                            <button
-                              type="button"
-                              onClick={() => openNewProposal(budget)}
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                              Update
-                            </button>
-                          )}
+                        {canUpdateRow && (
+                          <button
+                            type="button"
+                            onClick={() => openProposalModal(budget)}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            Update
+                          </button>
+                        )}
 
                         {canApproveBudgets && (
                           <>
                             <button
                               type="button"
                               onClick={() => openReviewModal(budget, 'Approved')}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
                             >
                               <CheckCircle2 className="h-3 w-3" />
                               Approve
@@ -436,12 +472,20 @@ export const BudgetsPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openReviewModal(budget, 'Rejected')}
-                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-100"
                               >
                                 <XCircle className="h-3 w-3" />
                                 Reject
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(budget)}
+                              className="rounded-lg p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                              title="Delete budget"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </>
                         )}
                       </div>
@@ -454,38 +498,44 @@ export const BudgetsPage: React.FC = () => {
         </table>
       </div>
 
-      {/* Proposal Modal */}
+      {/* Proposal / Update Modal */}
       {proposalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Department Budget Proposal
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Enter any exact Naira amount and submit for Super Admin approval.
-                </p>
-              </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
+          <div className="animate-modal-in w-full max-w-lg rounded-xl border border-slate-200/80 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <h3 className="text-base font-semibold text-slate-900">
+                {editingBudget ? 'Update Department Budget' : 'Propose Department Budget'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setProposalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                onClick={() => {
+                  setProposalOpen(false);
+                  setEditingBudget(null);
+                }}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="mt-4 space-y-4">
+              {matchingExistingBudget && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  {editingBudget
+                    ? `A budget already exists for ${getDepartmentName(proposalDeptId)} (${matchingExistingBudget.fiscal_period}). Choose another period or update that record directly.`
+                    : `A budget already exists for ${getDepartmentName(proposalDeptId)} (${matchingExistingBudget.fiscal_period}) — saving will update it instead of creating a duplicate.`}
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Department *
+                <label className="block text-xs font-medium text-slate-700">
+                  Department
                 </label>
-                {isSuperAdmin ? (
+                {isSuperAdmin && !editingBudget ? (
                   <select
                     value={proposalDeptId}
                     onChange={(e) => setProposalDeptId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
                   >
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -494,7 +544,7 @@ export const BudgetsPage: React.FC = () => {
                     ))}
                   </select>
                 ) : (
-                  <div className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                  <div className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
                     {getDepartmentName(proposalDeptId)}
                   </div>
                 )}
@@ -502,21 +552,21 @@ export const BudgetsPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Fiscal Period *
+                  <label className="block text-xs font-medium text-slate-700">
+                    Fiscal Period
                   </label>
                   <input
                     type="text"
                     required
                     value={fiscalPeriod}
                     onChange={(e) => setFiscalPeriod(e.target.value)}
-                    placeholder="FY 2026"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    placeholder="2026/2027 Session"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Proposed Ceiling (NGN) *
+                  <label className="block text-xs font-medium text-slate-700">
+                    Proposed Ceiling (NGN)
                   </label>
                   <input
                     type="number"
@@ -525,50 +575,52 @@ export const BudgetsPage: React.FC = () => {
                     required
                     value={proposedAmount}
                     onChange={(e) => setProposedAmount(e.target.value)}
-                    placeholder="e.g. 14250000"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    placeholder="0"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-gsl-600 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Justification / Notes
+                <label className="block text-xs font-medium text-slate-700">
+                  Notes
                 </label>
                 <textarea
                   rows={3}
                   value={proposalNotes}
                   onChange={(e) => setProposalNotes(e.target.value)}
-                  placeholder="Outline strategic priorities covered by this ceiling..."
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
+            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
               <button
                 type="button"
-                onClick={() => setProposalOpen(false)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+                onClick={() => {
+                  setProposalOpen(false);
+                  setEditingBudget(null);
+                }}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={submitting || !proposedAmount}
+                disabled={submitting || !proposedAmount || Boolean(editingBudget && matchingExistingBudget)}
                 onClick={() => handleProposalSubmit('Draft')}
-                className="rounded-xl border border-gsl-300 bg-gsl-50 px-4 py-2 text-xs font-semibold text-gsl-800 hover:bg-gsl-100 disabled:opacity-50"
+                className="rounded-lg border border-gsl-200 bg-gsl-50 px-3.5 py-2 text-xs font-semibold text-gsl-800 transition hover:bg-gsl-100 disabled:opacity-50"
               >
-                Save as Draft
+                {editingBudget ? 'Save Draft' : 'Save as Draft'}
               </button>
               <button
                 type="button"
-                disabled={submitting || !proposedAmount}
+                disabled={submitting || !proposedAmount || Boolean(editingBudget && matchingExistingBudget)}
                 onClick={() => handleProposalSubmit('Pending Approval')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-4 py-2 text-xs font-semibold text-white hover:bg-gsl-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-gsl-800 disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
-                Submit for Approval
+                {editingBudget ? 'Update & Submit' : 'Submit for Approval'}
               </button>
             </div>
           </div>
@@ -577,41 +629,40 @@ export const BudgetsPage: React.FC = () => {
 
       {/* Super Admin Review Modal */}
       {reviewTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleReviewSubmit}
-            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+            className="animate-modal-in w-full max-w-md space-y-4 rounded-xl border border-slate-200/80 bg-white p-6 shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <h3 className="text-base font-semibold text-slate-900">
                 {reviewDecision === 'Approved'
-                  ? 'Approve Department Budget Ceiling'
+                  ? 'Approve Budget Ceiling'
                   : 'Reject Budget Proposal'}
               </h3>
               <button
                 type="button"
                 onClick={() => setReviewTarget(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-              <p className="font-bold text-slate-900">
+            <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+              <p className="font-semibold text-slate-900">
                 {getDepartmentName(reviewTarget.department_id)} •{' '}
                 {reviewTarget.fiscal_period}
               </p>
-              <p className="mt-1">
-                Proposed Amount:{' '}
-                <strong>{formatCurrency(reviewTarget.proposed_amount)}</strong>
+              <p className="mt-1 tabular-nums">
+                Proposed: <strong>{formatCurrency(Number(reviewTarget.proposed_amount || 0))}</strong>
               </p>
             </div>
 
             {reviewDecision === 'Approved' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Approved Ceiling Amount (NGN) *
+                <label className="block text-xs font-medium text-slate-700">
+                  Approved Ceiling (NGN)
                 </label>
                 <input
                   type="number"
@@ -620,21 +671,20 @@ export const BudgetsPage: React.FC = () => {
                   required
                   value={approvedAmountInput}
                   onChange={(e) => setApprovedAmountInput(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold tabular-nums text-slate-900 focus:border-gsl-600 focus:outline-none"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Executive Review Notes
+              <label className="block text-xs font-medium text-slate-700">
+                Review Notes
               </label>
               <textarea
                 rows={3}
                 value={reviewNotesInput}
                 onChange={(e) => setReviewNotesInput(e.target.value)}
-                placeholder="Document conditions or rationale..."
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
               />
             </div>
 
@@ -642,14 +692,14 @@ export const BudgetsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setReviewTarget(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={reviewBusy}
-                className={`rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
+                className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50 ${
                   reviewDecision === 'Approved'
                     ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-red-600 hover:bg-red-700'
@@ -658,13 +708,23 @@ export const BudgetsPage: React.FC = () => {
                 {reviewBusy
                   ? 'Saving...'
                   : reviewDecision === 'Approved'
-                  ? 'Confirm Approval'
-                  : 'Confirm Rejection'}
+                  ? 'Approve'
+                  : 'Reject'}
               </button>
             </div>
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Budget"
+        message={`Delete the ${deleteTarget?.fiscal_period} budget for ${getDepartmentName(deleteTarget?.department_id)}?`}
+        confirmLabel="Delete"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

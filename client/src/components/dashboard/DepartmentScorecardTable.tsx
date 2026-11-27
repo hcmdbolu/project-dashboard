@@ -1,10 +1,9 @@
+// Super Admin Department Performance & Intervention Scorecard table
 import React from 'react';
-// Icons for trend direction, department header, and clearing department filter
 import { ArrowDownRight, ArrowUpRight, Building2, RotateCcw } from 'lucide-react';
 import { getHealthBandStyle } from '../../lib/executiveMetrics';
 import { DepartmentScorecardRow } from '../../types/portfolio';
 
-// Props for side-by-side Department Performance & Intervention Scorecard
 interface DepartmentScorecardTableProps {
   rows: DepartmentScorecardRow[];
   selectedDepartmentId: string | 'ALL';
@@ -17,49 +16,37 @@ export const DepartmentScorecardTable: React.FC<DepartmentScorecardTableProps> =
   onSelectDepartment,
 }) => {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      {/* Section header with reset button when isolated to a single department */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-lg bg-gsl-50 p-1.5 text-gsl-700">
-            <Building2 className="h-4 w-4" />
-          </span>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Department Performance &amp; Intervention Scorecard
-            </h3>
-            <p className="text-xs text-slate-500">
-              Ranked lowest-to-highest health so intervention priorities surface first. Click a
-              row to isolate that department.
-            </p>
-          </div>
+    <section className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <Building2 className="h-4 w-4 text-gsl-700" />
+          <h3 className="text-sm font-semibold text-slate-900">Department Scorecard</h3>
         </div>
 
         {selectedDepartmentId !== 'ALL' && (
           <button
             type="button"
             onClick={() => onSelectDepartment('ALL')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Show All Departments
+            <RotateCcw className="h-3 w-3" />
+            All Departments
           </button>
         )}
       </div>
 
-      {/* Responsive comparison table across operational departments */}
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-          <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
+          <thead className="bg-slate-50/70 text-[11px] font-medium uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3">Department</th>
-              <th className="px-4 py-3 text-center">Health Score</th>
-              <th className="px-4 py-3 text-center">Trend</th>
-              <th className="px-4 py-3 text-center">Strategic</th>
-              <th className="px-4 py-3 text-center">Delivery</th>
-              <th className="px-4 py-3 text-center">Burn vs. Progress</th>
-              <th className="px-4 py-3 text-center">Crit Risks / Overdue</th>
-              <th className="px-4 py-3">Status &amp; Primary Intervention Note</th>
+              <th className="px-4 py-2.5">Department</th>
+              <th className="px-4 py-2.5 text-center">Health</th>
+              <th className="px-4 py-2.5 text-center">Trend</th>
+              <th className="px-4 py-2.5 text-center">Strategic</th>
+              <th className="px-4 py-2.5 text-center">Delivery</th>
+              <th className="px-4 py-2.5 text-center">Burn Delta</th>
+              <th className="px-4 py-2.5 text-center">Crit / Overdue</th>
+              <th className="px-4 py-2.5">Intervention</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -71,33 +58,32 @@ export const DepartmentScorecardTable: React.FC<DepartmentScorecardTableProps> =
               return (
                 <tr
                   key={row.department.id}
-                  // Clicking toggles dashboard filtering to/from this department
                   onClick={() =>
                     onSelectDepartment(isSelected ? 'ALL' : row.department.id)
                   }
                   className={`cursor-pointer transition ${
-                    isSelected ? 'bg-gsl-50/70' : 'hover:bg-slate-50/80'
+                    isSelected ? 'bg-gsl-50/60' : 'hover:bg-slate-50/70'
                   }`}
                 >
-                  <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-900">
+                  <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
                     <span className="inline-flex items-center gap-2">
                       {row.department.name}
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
-                        {row.projectCount} proj
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                        {row.projectCount}
                       </span>
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-center">
-                    <span className={`text-sm font-extrabold ${style.text}`}>
+                  <td className="px-4 py-3 text-center tabular-nums">
+                    <span className={`text-sm font-bold ${style.text}`}>
                       {row.overallScore}%
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-4 py-3 text-center tabular-nums">
                     {row.trendDelta === null ? (
                       <span className="text-slate-400">—</span>
                     ) : (
                       <span
-                        className={`inline-flex items-center gap-0.5 font-semibold ${
+                        className={`inline-flex items-center gap-0.5 font-medium ${
                           deltaPositive ? 'text-emerald-700' : 'text-red-600'
                         }`}
                       >
@@ -111,38 +97,37 @@ export const DepartmentScorecardTable: React.FC<DepartmentScorecardTableProps> =
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-center font-semibold text-slate-700">
+                  <td className="px-4 py-3 text-center font-medium tabular-nums text-slate-700">
                     {row.strategicScore}%
                   </td>
-                  <td className="px-4 py-3 text-center font-semibold text-slate-700">
+                  <td className="px-4 py-3 text-center font-medium tabular-nums text-slate-700">
                     {row.deliveryScore}%
                   </td>
-                  <td className="px-4 py-3 text-center">
-                    {/* Highlight in red when budget burn leads physical progress by > 15% */}
+                  <td className="px-4 py-3 text-center tabular-nums">
                     <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                      className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                         row.burnDeltaPct > 15
                           ? 'bg-red-50 text-red-700'
-                          : 'bg-slate-100 text-slate-700'
+                          : 'bg-slate-100 text-slate-600'
                       }`}
                     >
                       {row.burnDeltaPct > 0 ? `+${row.burnDeltaPct}%` : `${row.burnDeltaPct}%`}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-4 py-3 text-center tabular-nums">
                     <span
-                      className={`font-bold ${
+                      className={`font-semibold ${
                         row.criticalRisks + row.overdueActions > 0
                           ? 'text-red-600'
                           : 'text-emerald-700'
                       }`}
                     >
-                      {row.criticalRisks} crit / {row.overdueActions} overdue
+                      {row.criticalRisks} / {row.overdueActions}
                     </span>
                   </td>
                   <td className="max-w-sm px-4 py-3">
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${style.pill}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${style.pill}`}
                     >
                       <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
                       {row.status}

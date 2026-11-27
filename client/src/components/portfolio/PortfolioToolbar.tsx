@@ -28,6 +28,7 @@ interface PortfolioToolbarProps {
   onExportCsv: () => void;
   totalFiltered: number;
   totalCount: number;
+  filteredBudgetLabel?: string;
 }
 
 // Horizontal control bar filtering the Master Portfolio table and launching CSV/Excel/New Project actions
@@ -54,6 +55,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
   onExportCsv,
   totalFiltered,
   totalCount,
+  filteredBudgetLabel,
 }) => {
   // Determine whether any filter is active to conditionally reveal the Clear button
   const hasFilters =
@@ -75,18 +77,18 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         {/* Left: search input and department/campus/category/RAG/owner filters */}
-        <div className="flex flex-1 flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[210px] flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search code, name, PM, owner..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-gsl-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 transition focus:border-gsl-600 focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -94,7 +96,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
             <select
               value={departmentFilter}
               onChange={(e) => onDepartmentFilterChange(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
               aria-label="Filter by department"
             >
               <option value="ALL">All Departments</option>
@@ -109,10 +111,10 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
           <select
             value={campusFilter}
             onChange={(e) => onCampusFilterChange(e.target.value as Campus | 'ALL')}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
             aria-label="Filter by campus"
           >
-            <option value="ALL">All Campuses (Filter)</option>
+            <option value="ALL">All Campuses</option>
             {CAMPUSES.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -123,7 +125,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
           <select
             value={categoryFilter}
             onChange={(e) => onCategoryFilterChange(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
             aria-label="Filter by category"
           >
             <option value="ALL">All Categories</option>
@@ -137,10 +139,10 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
           <select
             value={ragFilter}
             onChange={(e) => onRagFilterChange(e.target.value as RagStatus | 'ALL')}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
             aria-label="Filter by project status"
           >
-            <option value="ALL">All Project Statuses</option>
+            <option value="ALL">All Statuses</option>
             {RAG_STATUSES.map((rag) => (
               <option key={rag} value={rag}>
                 {getRagLabel(rag)}
@@ -151,7 +153,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
           <select
             value={ownerFilter}
             onChange={(e) => onOwnerFilterChange(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:outline-none"
             aria-label="Filter by owner"
           >
             <option value="ALL">All Owners</option>
@@ -166,7 +168,7 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
             >
               <X className="h-3.5 w-3.5" />
               Clear
@@ -174,19 +176,20 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
           )}
         </div>
 
-        {/* Right: row count indicator plus CSV export and creator actions */}
+        {/* Right: row count, filtered budget, export & creator actions */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-500">
-            Showing {totalFiltered} of {totalCount}
+          <span className="text-xs tabular-nums text-slate-500">
+            {totalFiltered}/{totalCount}
+            {filteredBudgetLabel ? ` · ${filteredBudgetLabel}` : ''}
           </span>
 
           <button
             type="button"
             onClick={onExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
           >
             <Download className="h-3.5 w-3.5" />
-            Export CSV
+            CSV
           </button>
 
           {canCreate && (
@@ -194,18 +197,18 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
               <button
                 type="button"
                 onClick={onImportExcel}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-gsl-600 bg-gsl-50 px-3 py-2 text-xs font-semibold text-gsl-700 transition hover:bg-gsl-100"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gsl-200 bg-gsl-50 px-2.5 py-1.5 text-xs font-medium text-gsl-800 transition hover:bg-gsl-100"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
-                Import Excel
+                Import
               </button>
 
               <button
                 type="button"
                 onClick={onAddProject}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gsl-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-gsl-800"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
                 New Project
               </button>
             </>
