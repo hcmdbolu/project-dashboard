@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 // Icons for SLA metrics, edit/create/delete buttons, and modal close
 import { Activity, Edit3, Plus, Trash2, X } from 'lucide-react';
 import { CampusBadge, DepartmentBadge } from '../components/ui/Badges';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
+import { TablePagination } from '../components/ui/TablePagination';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 // Shared KPI attainment formula (handles both higher-better and lower-better SLAs)
@@ -36,8 +37,10 @@ export const OperationalKpisPage: React.FC = () => {
     deleteOperationalKpi,
   } = usePortfolio();
 
-  // Campus filter state for narrowing the operational KPI ledger
+  // Campus filter & pagination state for narrowing the operational KPI ledger
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
   // Create/Edit modal visibility and active editing record
   const [modalOpen, setModalOpen] = useState(false);
   const [editingKpi, setEditingKpi] = useState<DepartmentOperationalKpi | null>(null);
@@ -72,6 +75,19 @@ export const OperationalKpisPage: React.FC = () => {
     const sum = filteredKpis.reduce((acc, k) => acc + computeKpiAttainmentPct(k), 0);
     return Math.round(sum / filteredKpis.length);
   }, [filteredKpis]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredKpis.length / pageSize));
+  useEffect(() => {
+    setPage(1);
+  }, [campusFilter, selectedDepartmentId]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedKpis = useMemo(() => {
+    const start = (Math.min(page, totalPages) - 1) * pageSize;
+    return filteredKpis.slice(start, start + pageSize);
+  }, [filteredKpis, page, pageSize, totalPages]);
 
   // Reset form fields and open modal for creating a new operational KPI
   const openCreate = () => {
@@ -285,14 +301,14 @@ export const OperationalKpisPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filteredKpis.length === 0 ? (
+            {paginatedKpis.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
                   No operational KPIs recorded in this scope.
                 </td>
               </tr>
             ) : (
-              filteredKpis.map((kpi) => {
+              paginatedKpis.map((kpi) => {
                 const attainment = computeKpiAttainmentPct(kpi);
                 // Restrict editing to Super Admin or Dept Admin/PM within their own department
                 const canEdit =
@@ -369,6 +385,14 @@ export const OperationalKpisPage: React.FC = () => {
             )}
           </tbody>
         </table>
+        <TablePagination
+          totalItems={filteredKpis.length}
+          currentPage={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="KPIs"
+        />
       </div>
 
       {/* Create / Edit Operational KPI Modal */}

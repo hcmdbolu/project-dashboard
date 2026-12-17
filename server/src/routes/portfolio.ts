@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { syncOverdueLeadershipActions } from '../jobs/overdueActions.js';
 import { getSupabaseAdmin } from '../lib/supabaseAdmin.js';
+import { fetchAllRows } from '../lib/supabaseFetch.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 
 const router = Router();
@@ -74,43 +75,53 @@ function escapeCsv(value: unknown): string {
   return str;
 }
 
-// Fetch projects visible to the authenticated user (matching Supabase RLS across co-owners & department owners)
+// Fetch projects visible to the authenticated user (paginated safely beyond 1,000 rows)
 async function fetchScopedProjects(
   user: NonNullable<Express.Request['user']>,
-  orderByPriority = false
+  options: { orderByPriority?: boolean; columns?: string } = {}
 ): Promise<Array<Record<string, unknown>>> {
+  const { orderByPriority = false, columns = '*' } = options;
   const supabase = getSupabaseAdmin();
-  let query = supabase.from('projects').select('*');
-  if (orderByPriority) {
-    query = query.order('priority_score', { ascending: false });
-  }
+
+  const loadProjects = fetchAllRows<Record<string, unknown>>((from, to) => {
+    let query = supabase.from('projects').select(columns);
+    if (orderByPriority) {
+      query = query.order('priority_score', { ascending: false });
+    }
+    return query.order('id', { ascending: true }).range(from, to);
+  });
 
   if (user.role === 'Super Admin' || user.role === 'Executive') {
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data ?? []) as Array<Record<string, unknown>>;
+    return loadProjects;
   }
 
-  // Load multi-owner and department-owner junction rows for the caller in parallel
-  const [projRes, coOwnerRes, deptOwnerRes] = await Promise.all([
-    query,
-    supabase.from('project_owners').select('project_id').eq('user_id', user.id),
+  // Load multi-owner and department-owner junction rows for the caller in parallel (paginated)
+  const [projects, coOwnerRows, deptOwnerRows] = await Promise.all([
+    loadProjects,
+    fetchAllRows<{ project_id: string }>((from, to) =>
+      supabase
+        .from('project_owners')
+        .select('project_id')
+        .eq('user_id', user.id)
+        .order('project_id', { ascending: true })
+        .range(from, to)
+    ),
     user.departmentId
-      ? supabase
-          .from('project_department_owners')
-          .select('project_id')
-          .eq('department_id', user.departmentId)
-      : Promise.resolve({ data: [], error: null }),
+      ? fetchAllRows<{ project_id: string }>((from, to) =>
+          supabase
+            .from('project_department_owners')
+            .select('project_id')
+            .eq('department_id', user.departmentId!)
+            .order('project_id', { ascending: true })
+            .range(from, to)
+        )
+      : Promise.resolve([]),
   ]);
 
-  if (projRes.error) throw projRes.error;
-  if (coOwnerRes.error) throw coOwnerRes.error;
-  if (deptOwnerRes.error) throw deptOwnerRes.error;
+  const coOwnedIds = new Set(coOwnerRows.map((r) => r.project_id));
+  const deptSharedIds = new Set(deptOwnerRows.map((r) => r.project_id));
 
-  const coOwnedIds = new Set((coOwnerRes.data ?? []).map((r) => r.project_id));
-  const deptSharedIds = new Set((deptOwnerRes.data ?? []).map((r) => r.project_id));
-
-  return ((projRes.data ?? []) as Array<Record<string, unknown>>).filter((p) => {
+  return projects.filter((p) => {
     const pid = String(p.id);
     if (user.role === 'Department Admin' || user.role === 'Project Manager') {
       return (
@@ -136,64 +147,93 @@ router.get('/summary', async (req, res, next) => {
       new Date()
     );
 
-    const [projects, risksRes, actionsRes] = await Promise.all([
-      fetchScopedProjects(req.user!),
-      supabase.from('risks').select('id, project_id, status'),
-      supabase.from('leadership_actions').select('id, project_id, status'),
+    const [projects, allRisks, allActions] = await Promise.all([
+      fetchScopedProjects(req.user!, {
+        columns:
+          'id, department_id, owner_id, rag_status, schedule_status, percent_complete, approved_budget, actual_spend, target_end_date',
+      }),
+      fetchAllRows<{ id: string; project_id: string; status: string }>((from, to) =>
+        supabase
+          .from('risks')
+          .select('id, project_id, status')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows<{ id: string; project_id: string; status: string }>((from, to) =>
+        supabase
+          .from('leadership_actions')
+          .select('id, project_id, status')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
-    if (risksRes.error) throw risksRes.error;
-    if (actionsRes.error) throw actionsRes.error;
-
     const projectIds = new Set(projects.map((p) => String(p.id)));
-    // Scope child risks & actions strictly to visible projects
-    const risks = (risksRes.data ?? []).filter((r) => projectIds.has(r.project_id));
-    const actions = (actionsRes.data ?? []).filter((a) => projectIds.has(a.project_id));
 
+    // Single-pass aggregation over projects, risks, and actions
     const totalProjects = projects.length;
-    const completedProjects = projects.filter(
-      (p) =>
-        p.rag_status === 'Blue' ||
-        p.schedule_status === 'Completed' ||
-        Number(p.percent_complete) >= 100
-    ).length;
+    let completedProjects = 0;
+    let onTrackProjects = 0;
+    let attentionProjects = 0;
+    let criticalProjects = 0;
+    let behindScheduleProjects = 0;
+    let percentSum = 0;
+    let totalApprovedBudget = 0;
+    let totalActualSpend = 0;
+
+    for (const p of projects) {
+      const pct = Number(p.percent_complete || 0);
+      percentSum += pct;
+      totalApprovedBudget += Number(p.approved_budget || 0);
+      totalActualSpend += Number(p.actual_spend || 0);
+
+      if (p.rag_status === 'Blue' || p.schedule_status === 'Completed' || pct >= 100) {
+        completedProjects += 1;
+      }
+      if (p.rag_status === 'Green') onTrackProjects += 1;
+      else if (p.rag_status === 'Amber') attentionProjects += 1;
+      else if (p.rag_status === 'Red') criticalProjects += 1;
+
+      if (
+        p.rag_status !== 'Blue' &&
+        p.schedule_status !== 'Completed' &&
+        (p.schedule_status === 'Behind Schedule' ||
+          (Boolean(p.target_end_date) && String(p.target_end_date) < today))
+      ) {
+        behindScheduleProjects += 1;
+      }
+    }
+
+    let openRisks = 0;
+    for (const r of allRisks) {
+      if (r.status !== 'Closed' && projectIds.has(r.project_id)) {
+        openRisks += 1;
+      }
+    }
+
+    let openLeadershipActions = 0;
+    for (const a of allActions) {
+      if (a.status !== 'Closed' && projectIds.has(a.project_id)) {
+        openLeadershipActions += 1;
+      }
+    }
 
     const avgPercentComplete =
-      totalProjects > 0
-        ? Math.round(
-            projects.reduce((sum, p) => sum + Number(p.percent_complete || 0), 0) /
-              totalProjects
-          )
-        : 0;
-
-    const totalApprovedBudget = projects.reduce(
-      (sum, p) => sum + Number(p.approved_budget || 0),
-      0
-    );
-    const totalActualSpend = projects.reduce(
-      (sum, p) => sum + Number(p.actual_spend || 0),
-      0
-    );
+      totalProjects > 0 ? Math.round(percentSum / totalProjects) : 0;
 
     res.json({
       totalProjects,
       completedProjects,
-      onTrackProjects: projects.filter((p) => p.rag_status === 'Green').length,
-      attentionProjects: projects.filter((p) => p.rag_status === 'Amber').length,
-      criticalProjects: projects.filter((p) => p.rag_status === 'Red').length,
-      behindScheduleProjects: projects.filter((p) => {
-        if (p.rag_status === 'Blue' || p.schedule_status === 'Completed') return false;
-        return (
-          p.schedule_status === 'Behind Schedule' ||
-          (Boolean(p.target_end_date) && String(p.target_end_date) < today)
-        );
-      }).length,
+      onTrackProjects,
+      attentionProjects,
+      criticalProjects,
+      behindScheduleProjects,
       avgPercentComplete,
       totalApprovedBudget,
       totalActualSpend,
       remainingBudget: totalApprovedBudget - totalActualSpend,
-      openRisks: risks.filter((r) => r.status !== 'Closed').length,
-      openLeadershipActions: actions.filter((a) => a.status !== 'Closed').length,
+      openRisks,
+      openLeadershipActions,
     });
   } catch (err) {
     next(err);
@@ -203,7 +243,7 @@ router.get('/summary', async (req, res, next) => {
 // GET /api/portfolio/export — streams downloadable CSV ranked by priority_score DESC
 router.get('/export', async (req, res, next) => {
   try {
-    const data = await fetchScopedProjects(req.user!, true);
+    const data = await fetchScopedProjects(req.user!, { orderByPriority: true });
 
     const headers = [
       'Project Code',
@@ -273,7 +313,8 @@ router.post(
       }
 
       const supabase = getSupabaseAdmin();
-      const results = [];
+      const upsertRows: Array<Record<string, unknown>> = [];
+      const insertRows: Array<Record<string, unknown>> = [];
 
       for (const item of parsed.data.projects) {
         const deptId =
@@ -291,40 +332,61 @@ router.post(
 
         const trimmedCode = item.project_code?.trim() || '';
         if (trimmedCode !== '') {
-          // Guard against non-Super-Admin overwriting another department's existing project_code
-          if (req.user?.role !== 'Super Admin') {
-            const { data: existing } = await supabase
-              .from('projects')
-              .select('id, department_id')
-              .eq('project_code', trimmedCode)
-              .maybeSingle();
-
-            if (existing && existing.department_id !== deptId) {
-              res.status(403).json({
-                error: `Cannot overwrite ${trimmedCode}: belongs to another department.`,
-              });
-              return;
-            }
-          }
-
-          const { data, error } = await supabase
-            .from('projects')
-            .upsert({ ...row, project_code: trimmedCode }, { onConflict: 'project_code' })
-            .select('id, project_code')
-            .single();
-          if (error) throw error;
-          if (data) results.push(data);
+          upsertRows.push({ ...row, project_code: trimmedCode });
         } else {
           // Omit project_code so PostgreSQL trigger generates GSL-PROJECT-XXX automatically
           const { project_code: _omit, ...insertRow } = row;
-          const { data, error } = await supabase
-            .from('projects')
-            .insert(insertRow)
-            .select('id, project_code')
-            .single();
-          if (error) throw error;
-          if (data) results.push(data);
+          insertRows.push(insertRow);
         }
+      }
+
+      // Single batched ownership check instead of N sequential SELECTs for non-Super-Admin imports
+      if (upsertRows.length > 0 && req.user?.role !== 'Super Admin') {
+        const codes = Array.from(new Set(upsertRows.map((r) => String(r.project_code))));
+        const { data: existingList, error: existingErr } = await supabase
+          .from('projects')
+          .select('project_code, department_id')
+          .in('project_code', codes);
+        if (existingErr) throw existingErr;
+
+        const deptMap = new Map(
+          (existingList ?? []).map((e) => [String(e.project_code), String(e.department_id)])
+        );
+        for (const r of upsertRows) {
+          const code = String(r.project_code);
+          const ownerDept = deptMap.get(code);
+          if (ownerDept && ownerDept !== String(r.department_id)) {
+            res.status(403).json({
+              error: `Cannot overwrite ${code}: belongs to another department.`,
+            });
+            return;
+          }
+        }
+      }
+
+      const CHUNK_SIZE = 50;
+      const results: Array<{ id: string; project_code: string }> = [];
+
+      // Chunked batch upserts (50 rows per round-trip instead of 1-by-1)
+      for (let i = 0; i < upsertRows.length; i += CHUNK_SIZE) {
+        const chunk = upsertRows.slice(i, i + CHUNK_SIZE);
+        const { data, error } = await supabase
+          .from('projects')
+          .upsert(chunk, { onConflict: 'project_code' })
+          .select('id, project_code');
+        if (error) throw error;
+        if (data) results.push(...(data as Array<{ id: string; project_code: string }>));
+      }
+
+      // Chunked batch inserts (50 rows per round-trip)
+      for (let i = 0; i < insertRows.length; i += CHUNK_SIZE) {
+        const chunk = insertRows.slice(i, i + CHUNK_SIZE);
+        const { data, error } = await supabase
+          .from('projects')
+          .insert(chunk)
+          .select('id, project_code');
+        if (error) throw error;
+        if (data) results.push(...(data as Array<{ id: string; project_code: string }>));
       }
 
       res.status(200).json({

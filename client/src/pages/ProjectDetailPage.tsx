@@ -1,5 +1,5 @@
 // Full initiative charter view with financials, benefit realization KPIs, inline risk/action forms, and audit log timeline
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -26,8 +26,10 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import { formatCurrency, formatDate, getTodayIso } from '../lib/formatters';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   ActionStatus,
+  AuditLog,
   LeadershipActionInput,
   RiskInput,
   RiskSeverity,
@@ -85,15 +87,47 @@ export const ProjectDetailPage: React.FC = () => {
     [allVisibleActions, project]
   );
 
-  const projectAuditLogs = useMemo(
-    () =>
-      project
-        ? auditLogs
-            .filter((log) => log.project_id === project.id)
-            .sort((a, b) => b.changed_at.localeCompare(a.changed_at))
-        : [],
-    [auditLogs, project]
+  // Load project-specific audit logs lazily (50 per page) instead of dragging global audit_logs on app startup
+  const AUDIT_PAGE_SIZE = 50;
+  const [liveAuditLogs, setLiveAuditLogs] = useState<AuditLog[]>([]);
+  const [auditLoading, setAuditLoading] = useState<boolean>(false);
+  const [auditHasMore, setAuditHasMore] = useState<boolean>(false);
+
+  const loadProjectAuditLogs = useCallback(
+    async (projectId: string, offset = 0, append = false) => {
+      if (!isSupabaseConfigured || !supabase) return;
+      setAuditLoading(true);
+      const { data, error } = await supabase
+        .from('audit_logs')
+        .select('id, project_id, changed_by, field_name, old_value, new_value, changed_at')
+        .eq('project_id', projectId)
+        .order('changed_at', { ascending: false })
+        .range(offset, offset + AUDIT_PAGE_SIZE);
+
+      if (!error && data) {
+        const rows = data as AuditLog[];
+        const hasMore = rows.length > AUDIT_PAGE_SIZE;
+        const page = hasMore ? rows.slice(0, AUDIT_PAGE_SIZE) : rows;
+        setAuditHasMore(hasMore);
+        setLiveAuditLogs((prev) => (append ? [...prev, ...page] : page));
+      }
+      setAuditLoading(false);
+    },
+    []
   );
+
+  useEffect(() => {
+    if (!project || !isSupabaseConfigured) return;
+    void loadProjectAuditLogs(project.id, 0, false);
+  }, [loadProjectAuditLogs, project?.id, project?.updated_at]);
+
+  const projectAuditLogs = useMemo(() => {
+    if (!project) return [];
+    if (isSupabaseConfigured) return liveAuditLogs;
+    return auditLogs
+      .filter((log) => log.project_id === project.id)
+      .sort((a, b) => b.changed_at.localeCompare(a.changed_at));
+  }, [auditLogs, liveAuditLogs, project]);
 
   const [editOpen, setEditOpen] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<
@@ -822,43 +856,63 @@ export const ProjectDetailPage: React.FC = () => {
           </h3>
         </div>
         <div className="overflow-x-auto">
-          {projectAuditLogs.length === 0 ? (
+          {auditLoading && projectAuditLogs.length === 0 ? (
+            <p className="px-5 py-6 text-center text-xs text-slate-400">
+              Loading audit history...
+            </p>
+          ) : projectAuditLogs.length === 0 ? (
             <p className="px-5 py-6 text-center text-xs text-slate-400">
               No field updates recorded yet for this project.
             </p>
           ) : (
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5">Timestamp</th>
-                  <th className="px-4 py-2.5">Changed By</th>
-                  <th className="px-4 py-2.5">Field</th>
-                  <th className="px-4 py-2.5">Previous Value</th>
-                  <th className="px-4 py-2.5">New Value</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {projectAuditLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/75">
-                    <td className="whitespace-nowrap px-4 py-2.5 text-slate-500">
-                      {new Date(log.changed_at).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2.5 font-medium text-slate-800">
-                      {log.changed_by ? getProfileName(log.changed_by) : 'System'}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-700">
-                      {log.field_name}
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-500">
-                      {log.old_value ?? '—'}
-                    </td>
-                    <td className="px-4 py-2.5 font-semibold text-gsl-800">
-                      {log.new_value ?? '—'}
-                    </td>
+            <>
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5">Timestamp</th>
+                    <th className="px-4 py-2.5">Changed By</th>
+                    <th className="px-4 py-2.5">Field</th>
+                    <th className="px-4 py-2.5">Previous Value</th>
+                    <th className="px-4 py-2.5">New Value</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {projectAuditLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/75">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-slate-500">
+                        {new Date(log.changed_at).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium text-slate-800">
+                        {log.changed_by ? getProfileName(log.changed_by) : 'System'}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-700">
+                        {log.field_name}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-500">
+                        {log.old_value ?? '—'}
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold text-gsl-800">
+                        {log.new_value ?? '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {auditHasMore && (
+                <div className="border-t border-slate-100 px-5 py-3 text-center">
+                  <button
+                    type="button"
+                    disabled={auditLoading}
+                    onClick={() =>
+                      void loadProjectAuditLogs(project.id, projectAuditLogs.length, true)
+                    }
+                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {auditLoading ? 'Loading older entries...' : 'Load older audit entries'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </section>

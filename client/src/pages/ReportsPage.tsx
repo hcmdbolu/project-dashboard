@@ -1,5 +1,5 @@
 // Printable COO Executive Board Pack & CSV report generator combining Health Score, Focus Queue, and financial rollups
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Download,
@@ -18,6 +18,7 @@ import {
 } from '../components/ui/Badges';
 import { GslLogo } from '../components/ui/GslLogo';
 import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
+import { TablePagination } from '../components/ui/TablePagination';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
@@ -54,6 +55,27 @@ export const ReportsPage: React.FC = () => {
     getDepartmentName,
   } = usePortfolio();
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
+  const [ledgerPage, setLedgerPage] = useState<number>(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState<number>(25);
+  const [printingAll, setPrintingAll] = useState<boolean>(false);
+
+  // Automatically expand the full ledger when printing to PDF, then restore pagination afterwards
+  useEffect(() => {
+    const onBeforePrint = () => setPrintingAll(true);
+    const onAfterPrint = () => setPrintingAll(false);
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, []);
+
+  // O(1) lookup map replacing O(R x P) / O(A x P) linear projects.find() scans in risk/action lists
+  const projectMap = useMemo(
+    () => new Map(projects.map((p) => [p.id, p])),
+    [projects]
+  );
 
   // Apply strict campus filter across visible projects and operational KPIs
   const scopedProjects = useMemo(() => {
@@ -143,23 +165,39 @@ export const ReportsPage: React.FC = () => {
     [actions, risks, scopedIds, scopedProjects]
   );
 
-  // Summarize approved campus ceiling, allocated project budgets, spend, and reserve per campus
+  // Summarize approved campus ceiling, allocated project budgets, spend, and reserve per campus in O(P + B)
   const campusFinancials = useMemo(() => {
     const approvedBudgets = scopedBudgets.filter((b) => b.status === 'Approved');
+    const byCampus = new Map<Campus, { count: number; budget: number; spend: number }>();
+    for (const p of scopedProjects) {
+      const curr = byCampus.get(p.campus);
+      if (curr) {
+        curr.count += 1;
+        curr.budget += p.approved_budget;
+        curr.spend += p.actual_spend;
+      } else {
+        byCampus.set(p.campus, {
+          count: 1,
+          budget: p.approved_budget,
+          spend: p.actual_spend,
+        });
+      }
+    }
+
     const visibleCampuses = BUDGET_CAMPUS_ORDER.filter(
       (campus) => campusFilter === 'ALL' || campus === campusFilter
     );
     return visibleCampuses.map((campus) => {
-      const items = scopedProjects.filter((p) => p.campus === campus);
+      const totals = byCampus.get(campus);
       const ceiling = approvedBudgets.reduce(
         (a, b) => a + getBudgetAmountForCampus(b, 'approved', campus),
         0
       );
-      const budget = items.reduce((a, b) => a + b.approved_budget, 0);
-      const spend = items.reduce((a, b) => a + b.actual_spend, 0);
+      const budget = totals?.budget ?? 0;
+      const spend = totals?.spend ?? 0;
       return {
         campus,
-        count: items.length,
+        count: totals?.count ?? 0,
         ceiling,
         budget,
         spend,
@@ -171,18 +209,37 @@ export const ReportsPage: React.FC = () => {
 
   const departmentFinancials = useMemo(() => {
     const visibleDepts = activeDepartment ? [activeDepartment] : departments;
+    const byDept = new Map<string, { count: number; allocated: number; spend: number }>();
+    for (const p of scopedProjects) {
+      const curr = byDept.get(p.department_id);
+      if (curr) {
+        curr.count += 1;
+        curr.allocated += p.approved_budget;
+        curr.spend += p.actual_spend;
+      } else {
+        byDept.set(p.department_id, {
+          count: 1,
+          allocated: p.approved_budget,
+          spend: p.actual_spend,
+        });
+      }
+    }
+
+    const ceilingByDept = new Map<string, number>();
+    for (const b of budgets) {
+      if (b.status !== 'Approved') continue;
+      const amt = getBudgetAmountForCampus(b, 'approved', campusFilter);
+      ceilingByDept.set(b.department_id, (ceilingByDept.get(b.department_id) ?? 0) + amt);
+    }
+
     return visibleDepts.map((dept) => {
-      const deptProjects = scopedProjects.filter(
-        (p) => p.department_id === dept.id
-      );
-      const ceiling = budgets
-        .filter((b) => b.department_id === dept.id && b.status === 'Approved')
-        .reduce((a, b) => a + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
-      const allocated = deptProjects.reduce((a, p) => a + p.approved_budget, 0);
-      const spend = deptProjects.reduce((a, p) => a + p.actual_spend, 0);
+      const totals = byDept.get(dept.id);
+      const ceiling = ceilingByDept.get(dept.id) ?? 0;
+      const allocated = totals?.allocated ?? 0;
+      const spend = totals?.spend ?? 0;
       return {
         dept,
-        count: deptProjects.length,
+        count: totals?.count ?? 0,
         ceiling,
         allocated,
         spend,
@@ -191,9 +248,26 @@ export const ReportsPage: React.FC = () => {
     });
   }, [departments, activeDepartment, scopedProjects, budgets, campusFilter]);
 
-  // Trigger browser print dialog using print-friendly CSS rules, or export a full board CSV snapshot
+  const ledgerTotalPages = Math.max(1, Math.ceil(scopedProjects.length / ledgerPageSize));
+  useEffect(() => {
+    setLedgerPage(1);
+  }, [campusFilter, selectedDepartmentId]);
+  useEffect(() => {
+    if (ledgerPage > ledgerTotalPages) setLedgerPage(ledgerTotalPages);
+  }, [ledgerPage, ledgerTotalPages]);
+
+  const displayedLedgerProjects = useMemo(() => {
+    if (printingAll) return scopedProjects;
+    const start = (Math.min(ledgerPage, ledgerTotalPages) - 1) * ledgerPageSize;
+    return scopedProjects.slice(start, start + ledgerPageSize);
+  }, [ledgerPage, ledgerPageSize, ledgerTotalPages, printingAll, scopedProjects]);
+
+  // Trigger browser print dialog after expanding full ledger rows for complete board packs
   const handlePrint = () => {
-    window.print();
+    setPrintingAll(true);
+    window.setTimeout(() => {
+      window.print();
+    }, 50);
   };
 
   const handleExportBoardCsv = () => {
@@ -531,6 +605,14 @@ export const ReportsPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              totalItems={scopedProjects.length}
+              currentPage={ledgerPage}
+              pageSize={ledgerPageSize}
+              onPageChange={setLedgerPage}
+              onPageSizeChange={setLedgerPageSize}
+              itemLabel="initiatives"
+            />
           </div>
         </div>
 
@@ -577,6 +659,14 @@ export const ReportsPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              totalItems={scopedProjects.length}
+              currentPage={ledgerPage}
+              pageSize={ledgerPageSize}
+              onPageChange={setLedgerPage}
+              onPageSizeChange={setLedgerPageSize}
+              itemLabel="initiatives"
+            />
           </div>
         </div>
 
@@ -593,7 +683,7 @@ export const ReportsPage: React.FC = () => {
               </p>
             ) : (
               scopedRisks.map((r) => {
-                const proj = projects.find((p) => p.id === r.project_id);
+                const proj = projectMap.get(r.project_id);
                 return (
                   <div key={r.id} className="p-3.5 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
@@ -626,7 +716,7 @@ export const ReportsPage: React.FC = () => {
               <p className="p-4 text-xs text-slate-400">No open actions in this scope.</p>
             ) : (
               scopedActions.map((a) => {
-                const proj = projects.find((p) => p.id === a.project_id);
+                const proj = projectMap.get(a.project_id);
                 return (
                   <div key={a.id} className="p-3.5 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
@@ -681,14 +771,14 @@ export const ReportsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {scopedProjects.length === 0 ? (
+                {displayedLedgerProjects.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-3 py-6 text-center text-slate-400">
                       No initiatives match this filter.
                     </td>
                   </tr>
                 ) : (
-                  scopedProjects.map((p) => (
+                  displayedLedgerProjects.map((p) => (
                     <tr key={p.id}>
                       <td className="px-3 py-2.5 font-mono font-bold text-gsl-700">
                         {p.project_code}
@@ -720,6 +810,14 @@ export const ReportsPage: React.FC = () => {
                 )}
               </tbody>
             </table>
+            <TablePagination
+              totalItems={scopedProjects.length}
+              currentPage={ledgerPage}
+              pageSize={ledgerPageSize}
+              onPageChange={setLedgerPage}
+              onPageSizeChange={setLedgerPageSize}
+              itemLabel="initiatives"
+            />
           </div>
         </div>
       </div>

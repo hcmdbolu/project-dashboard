@@ -1,5 +1,5 @@
 // Executive KPI drill-down modal supporting search, campus filtering, CSV export, and print PDF
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Download, Printer, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -30,6 +30,7 @@ import {
   ScheduleBadge,
   SeverityBadge,
 } from '../ui/Badges';
+import { TablePagination } from '../ui/TablePagination';
 
 // Props supplied by ExecutiveDashboardPage when a KPI card or status pill is clicked
 interface KpiDrillDownModalProps {
@@ -112,14 +113,22 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   initialCampusFilter = 'ALL',
   onClose,
 }) => {
-  // Local modal search query and optional campus narrow-down filter
+  // Local modal search query, campus filter, and pagination state
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>(initialCampusFilter);
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
 
   useEffect(() => {
     setCampusFilter(initialCampusFilter);
     setSearch('');
+    setPage(1);
   }, [initialCampusFilter, metric]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [campusFilter, deferredSearch]);
 
   // Index projects by ID for joining risk and leadership action rows
   const projectMap = useMemo(() => {
@@ -131,7 +140,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   // Filter and sort projects by active metric, search text, campus, and descending priority score
   const filteredProjects = useMemo(() => {
     if (!metric) return [];
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
 
     return projects
       .filter((p) => {
@@ -162,12 +171,12 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       .sort(
         (a, b) => Number(b.priority_score || 0) - Number(a.priority_score || 0)
       );
-  }, [campusFilter, metric, projects, search]);
+  }, [campusFilter, deferredSearch, metric, projects]);
 
   // Filter open risks when inspecting the open_risks KPI
   const filteredRisks = useMemo(() => {
     if (metric !== 'open_risks') return [];
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return risks.filter((r) => {
       if (r.status === 'Closed') return false;
       const proj = projectMap.get(r.project_id);
@@ -178,12 +187,12 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       }
       return true;
     });
-  }, [campusFilter, metric, projectMap, risks, search]);
+  }, [campusFilter, deferredSearch, metric, projectMap, risks]);
 
   // Filter non-closed leadership actions sorted chronologically when inspecting open_actions
   const filteredActions = useMemo(() => {
     if (metric !== 'open_actions') return [];
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return actions
       .filter((a) => {
         if (a.status === 'Closed') return false;
@@ -196,25 +205,39 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
         return true;
       })
       .sort((a, b) => a.due_date.localeCompare(b.due_date));
-  }, [actions, campusFilter, metric, projectMap, search]);
+  }, [actions, campusFilter, deferredSearch, metric, projectMap]);
 
-  // Build department-level ceiling vs. project allocation vs. actual spend summary rows (respecting modal campusFilter)
+  // Build department-level ceiling vs. project allocation vs. actual spend summary rows in O(B + P)
   const deptBudgetRows = useMemo(() => {
+    const budgetsByDept = new Map<string, DepartmentBudget[]>();
+    for (const b of budgets) {
+      const list = budgetsByDept.get(b.department_id);
+      if (list) list.push(b);
+      else budgetsByDept.set(b.department_id, [b]);
+    }
+
+    const totalsByDept = new Map<string, { allocated: number; spent: number }>();
+    for (const p of projects) {
+      if (campusFilter !== 'ALL' && p.campus !== campusFilter) continue;
+      const curr = totalsByDept.get(p.department_id);
+      const alloc = Number(p.approved_budget || 0);
+      const spent = Number(p.actual_spend || 0);
+      if (curr) {
+        curr.allocated += alloc;
+        curr.spent += spent;
+      } else {
+        totalsByDept.set(p.department_id, { allocated: alloc, spent });
+      }
+    }
+
     return departments
       .map((dept) => {
-        const deptBudgets = budgets.filter((b) => b.department_id === dept.id);
+        const deptBudgets = budgetsByDept.get(dept.id) ?? [];
         const approvedBudgets = deptBudgets.filter((b) => b.status === 'Approved');
         const budget = approvedBudgets[0] ?? deptBudgets[0];
-        const deptProjects = projects.filter(
-          (p) =>
-            p.department_id === dept.id &&
-            (campusFilter === 'ALL' || p.campus === campusFilter)
-        );
-        const allocated = deptProjects.reduce(
-          (s, p) => s + Number(p.approved_budget || 0),
-          0
-        );
-        const spent = deptProjects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
+        const totals = totalsByDept.get(dept.id);
+        const allocated = totals?.allocated ?? 0;
+        const spent = totals?.spent ?? 0;
         const ceiling = approvedBudgets.reduce(
           (s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter),
           0
@@ -231,23 +254,37 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       .filter((r) => r.budget || r.allocated > 0);
   }, [budgets, campusFilter, departments, projects]);
 
-  // Summarize approved campus ceiling, allocated project budget, spend, and reserve per campus
+  // Summarize approved campus ceiling, allocated project budget, spend, and reserve per campus in O(B + P)
   const campusBudgetBreakdown = useMemo(() => {
     const approvedBudgets = budgets.filter((b) => b.status === 'Approved');
+    const totalsByCampus = new Map<Campus, { count: number; approved: number; spent: number }>();
+    for (const p of projects) {
+      const curr = totalsByCampus.get(p.campus);
+      const approved = Number(p.approved_budget || 0);
+      const spent = Number(p.actual_spend || 0);
+      if (curr) {
+        curr.count += 1;
+        curr.approved += approved;
+        curr.spent += spent;
+      } else {
+        totalsByCampus.set(p.campus, { count: 1, approved, spent });
+      }
+    }
+
     const visibleCampuses = BUDGET_CAMPUS_ORDER.filter(
       (campus) => campusFilter === 'ALL' || campus === campusFilter
     );
     return visibleCampuses.map((campus) => {
-      const list = projects.filter((p) => p.campus === campus);
+      const totals = totalsByCampus.get(campus);
       const ceiling = approvedBudgets.reduce(
         (s, b) => s + getBudgetAmountForCampus(b, 'approved', campus),
         0
       );
-      const approved = list.reduce((s, p) => s + Number(p.approved_budget || 0), 0);
-      const spent = list.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
+      const approved = totals?.approved ?? 0;
+      const spent = totals?.spent ?? 0;
       return {
         campus,
-        count: list.length,
+        count: totals?.count ?? 0,
         ceiling,
         approved,
         spent,
@@ -256,6 +293,28 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       };
     });
   }, [budgets, campusFilter, projects]);
+
+  const activeRowCount =
+    metric === 'open_risks'
+      ? filteredRisks.length
+      : metric === 'open_actions'
+      ? filteredActions.length
+      : filteredProjects.length;
+  const totalPages = Math.max(1, Math.ceil(activeRowCount / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  const paginatedRisks = useMemo(
+    () => filteredRisks.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredRisks, pageSize, safePage]
+  );
+  const paginatedActions = useMemo(
+    () => filteredActions.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredActions, pageSize, safePage]
+  );
+  const paginatedProjects = useMemo(
+    () => filteredProjects.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredProjects, pageSize, safePage]
+  );
 
   // Do not render dialog backdrop until a KPI metric is selected
   if (!metric) return null;
@@ -500,6 +559,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   ))}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredProjects.length}
+                currentPage={safePage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="projects"
+              />
             </div>
           )}
 
@@ -554,14 +621,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredRisks.length === 0 ? (
+                  {paginatedRisks.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
                         No open risks match this filter.
                       </td>
                     </tr>
                   ) : (
-                    filteredRisks.map((r) => {
+                    paginatedRisks.map((r) => {
                       const p = projectMap.get(r.project_id);
                       return (
                         <tr key={r.id}>
@@ -597,6 +664,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredRisks.length}
+                currentPage={safePage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="risks"
+              />
             </div>
           ) : metric === 'open_actions' ? (
             <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -611,14 +686,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredActions.length === 0 ? (
+                  {paginatedActions.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
                         No open leadership actions match this filter.
                       </td>
                     </tr>
                   ) : (
-                    filteredActions.map((a) => {
+                    paginatedActions.map((a) => {
                       const p = projectMap.get(a.project_id);
                       return (
                         <tr key={a.id}>
@@ -653,6 +728,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredActions.length}
+                currentPage={safePage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="actions"
+              />
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -671,14 +754,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredProjects.length === 0 ? (
+                  {paginatedProjects.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                         No projects match this filter.
                       </td>
                     </tr>
                   ) : (
-                    filteredProjects.map((p) => {
+                    paginatedProjects.map((p) => {
                       const rem = p.approved_budget - p.actual_spend;
                       return (
                         <tr key={p.id} className="hover:bg-slate-50">
@@ -732,6 +815,14 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredProjects.length}
+                currentPage={safePage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="projects"
+              />
             </div>
           )}
         </div>

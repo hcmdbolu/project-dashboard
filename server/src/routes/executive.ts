@@ -1,7 +1,8 @@
 // Express router utilities
 import { Router } from 'express';
-// Supabase privileged admin client factory
+// Supabase privileged admin client factory and paginated full-row fetcher
 import { getSupabaseAdmin } from '../lib/supabaseAdmin.js';
+import { fetchAllRows } from '../lib/supabaseFetch.js';
 // JWT authentication and RBAC role guard middleware
 import { authenticate, requireRole } from '../middleware/auth.js';
 
@@ -314,34 +315,105 @@ function computePillarScores(
   };
 }
 
+// Group records by department_id (with project_id fallback) in O(N) instead of O(D x N)
+function groupByDepartment(
+  projects: Array<Record<string, unknown>>,
+  risks: Array<Record<string, unknown>>,
+  actions: Array<Record<string, unknown>>,
+  budgets: Array<Record<string, unknown>>,
+  opKpis: Array<Record<string, unknown>>
+) {
+  const projectsByDept = new Map<string, Array<Record<string, unknown>>>();
+  const projectDeptById = new Map<string, string>();
+  for (const p of projects) {
+    const deptId = String(p.department_id ?? '');
+    projectDeptById.set(String(p.id), deptId);
+    const list = projectsByDept.get(deptId);
+    if (list) list.push(p);
+    else projectsByDept.set(deptId, [p]);
+  }
+
+  const risksByDept = new Map<string, Array<Record<string, unknown>>>();
+  for (const r of risks) {
+    const deptId = String(r.department_id ?? '') || projectDeptById.get(String(r.project_id)) || '';
+    if (!deptId) continue;
+    const list = risksByDept.get(deptId);
+    if (list) list.push(r);
+    else risksByDept.set(deptId, [r]);
+  }
+
+  const actionsByDept = new Map<string, Array<Record<string, unknown>>>();
+  for (const a of actions) {
+    const deptId = String(a.department_id ?? '') || projectDeptById.get(String(a.project_id)) || '';
+    if (!deptId) continue;
+    const list = actionsByDept.get(deptId);
+    if (list) list.push(a);
+    else actionsByDept.set(deptId, [a]);
+  }
+
+  const budgetsByDept = new Map<string, Array<Record<string, unknown>>>();
+  for (const b of budgets) {
+    const deptId = String(b.department_id ?? '');
+    const list = budgetsByDept.get(deptId);
+    if (list) list.push(b);
+    else budgetsByDept.set(deptId, [b]);
+  }
+
+  const opKpisByDept = new Map<string, Array<Record<string, unknown>>>();
+  for (const k of opKpis) {
+    const deptId = String(k.department_id ?? '');
+    const list = opKpisByDept.get(deptId);
+    if (list) list.push(k);
+    else opKpisByDept.set(deptId, [k]);
+  }
+
+  return { projectsByDept, risksByDept, actionsByDept, budgetsByDept, opKpisByDept };
+}
+
 // Captures today's Enterprise + per-Department health snapshots (used by API endpoint and daily cron)
 export async function captureAllHealthSnapshots(): Promise<number> {
   const supabase = getSupabaseAdmin();
   const today = getLagosTodayIso();
 
-  // Load all portfolio inputs in parallel via privileged admin client
-  const [deptRes, projRes, riskRes, actRes, budRes, kpiRes] = await Promise.all([
-    supabase.from('departments').select('id, name'),
-    supabase.from('projects').select('*'),
-    supabase.from('risks').select('*'),
-    supabase.from('leadership_actions').select('*'),
-    supabase.from('department_budgets').select('*'),
-    supabase.from('department_operational_kpis').select('*'),
+  // Load all portfolio inputs in parallel using paginated fetchers (never truncated at 1,000 rows)
+  const [departments, projects, risks, actions, budgets, opKpis] = await Promise.all([
+    fetchAllRows<{ id: string; name: string }>((from, to) =>
+      supabase
+        .from('departments')
+        .select('id, name')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase.from('projects').select('*').order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase.from('risks').select('*').order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
+        .from('leadership_actions')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
+        .from('department_budgets')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllRows<Record<string, unknown>>((from, to) =>
+      supabase
+        .from('department_operational_kpis')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
   ]);
 
-  if (deptRes.error) throw deptRes.error;
-  if (projRes.error) throw projRes.error;
-  if (riskRes.error) throw riskRes.error;
-  if (actRes.error) throw actRes.error;
-  if (budRes.error) throw budRes.error;
-  if (kpiRes.error) throw kpiRes.error;
-
-  const departments = deptRes.data ?? [];
-  const projects = projRes.data ?? [];
-  const risks = riskRes.data ?? [];
-  const actions = actRes.data ?? [];
-  const budgets = budRes.data ?? [];
-  const opKpis = kpiRes.data ?? [];
+  const grouped = groupByDepartment(projects, risks, actions, budgets, opKpis);
 
   // Build enterprise + per-department rows only for scopes that actually have data (prevents fake 0/86 trend rows)
   const rows: Array<ScoreRow & { snapshot_date: string }> = [];
@@ -352,18 +424,17 @@ export async function captureAllHealthSnapshots(): Promise<number> {
     });
   }
   for (const d of departments) {
-    const deptProjects = projects.filter((p) => p.department_id === d.id);
-    const deptProjectIds = new Set(deptProjects.map((p) => p.id));
-    const deptOpKpis = opKpis.filter((k) => k.department_id === d.id);
+    const deptProjects = grouped.projectsByDept.get(d.id) ?? [];
+    const deptOpKpis = grouped.opKpisByDept.get(d.id) ?? [];
     if (deptProjects.length === 0 && selectLatestOpKpis(deptOpKpis).length === 0) {
       continue;
     }
     rows.push({
       ...computePillarScores(
         deptProjects,
-        risks.filter((r) => r.department_id === d.id || deptProjectIds.has(r.project_id)),
-        actions.filter((a) => a.department_id === d.id || deptProjectIds.has(a.project_id)),
-        budgets.filter((b) => b.department_id === d.id),
+        grouped.risksByDept.get(d.id) ?? [],
+        grouped.actionsByDept.get(d.id) ?? [],
+        grouped.budgetsByDept.get(d.id) ?? [],
         deptOpKpis,
         d.id
       ),
@@ -389,42 +460,75 @@ router.get('/health', async (req, res, next) => {
     const supabase = getSupabaseAdmin();
     const isOrgWide = req.user?.role === 'Super Admin' || req.user?.role === 'Executive';
 
-    const [deptRes, projRes, riskRes, actRes, budRes, kpiRes, snapRes] = await Promise.all([
-      supabase.from('departments').select('*').order('name', { ascending: true }),
-      supabase.from('projects').select('*'),
-      supabase.from('risks').select('*'),
-      supabase.from('leadership_actions').select('*'),
-      supabase.from('department_budgets').select('*'),
-      supabase.from('department_operational_kpis').select('*'),
-      supabase
-        .from('health_score_snapshots')
-        .select('*')
-        .order('snapshot_date', { ascending: false })
-        .limit(60),
-    ]);
+    const [allDepts, allProjects, allRisks, allActions, allBudgets, allOpKpis, snapRes] =
+      await Promise.all([
+        fetchAllRows<{ id: string; name: string; code: string }>((from, to) =>
+          supabase
+            .from('departments')
+            .select('id, name, code')
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<Record<string, unknown>>((from, to) =>
+          supabase.from('projects').select('*').order('id', { ascending: true }).range(from, to)
+        ),
+        fetchAllRows<Record<string, unknown>>((from, to) =>
+          supabase.from('risks').select('*').order('id', { ascending: true }).range(from, to)
+        ),
+        fetchAllRows<Record<string, unknown>>((from, to) =>
+          supabase
+            .from('leadership_actions')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<Record<string, unknown>>((from, to) =>
+          supabase
+            .from('department_budgets')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<Record<string, unknown>>((from, to) =>
+          supabase
+            .from('department_operational_kpis')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        supabase
+          .from('health_score_snapshots')
+          .select('*')
+          .order('snapshot_date', { ascending: false })
+          .limit(120),
+      ]);
 
-    if (deptRes.error) throw deptRes.error;
-    if (projRes.error) throw projRes.error;
-
-    const allDepts = deptRes.data ?? [];
     // Restrict non-org-wide callers strictly to their own department
     const scopedDepts = isOrgWide
       ? allDepts
       : allDepts.filter((d) => d.id === req.user?.departmentId);
 
-    const allProjects = projRes.data ?? [];
     const scopedProjects = isOrgWide
       ? allProjects
       : allProjects.filter((p) => p.department_id === req.user?.departmentId);
-    const scopedProjectIds = new Set(scopedProjects.map((p) => p.id));
-    const scopedRisks = (riskRes.data ?? []).filter((r) => scopedProjectIds.has(r.project_id));
-    const scopedActions = (actRes.data ?? []).filter((a) => scopedProjectIds.has(a.project_id));
+    const scopedProjectIds = new Set(scopedProjects.map((p) => String(p.id)));
+    const scopedRisks = allRisks.filter((r) => scopedProjectIds.has(String(r.project_id)));
+    const scopedActions = allActions.filter((a) => scopedProjectIds.has(String(a.project_id)));
     const scopedBudgets = isOrgWide
-      ? budRes.data ?? []
-      : (budRes.data ?? []).filter((b) => b.department_id === req.user?.departmentId);
+      ? allBudgets
+      : allBudgets.filter((b) => b.department_id === req.user?.departmentId);
     const scopedOpKpis = isOrgWide
-      ? kpiRes.data ?? []
-      : (kpiRes.data ?? []).filter((k) => k.department_id === req.user?.departmentId);
+      ? allOpKpis
+      : allOpKpis.filter((k) => k.department_id === req.user?.departmentId);
+
+    const grouped = groupByDepartment(
+      scopedProjects,
+      scopedRisks,
+      scopedActions,
+      scopedBudgets,
+      scopedOpKpis
+    );
 
     const overall = {
       ...computePillarScores(
@@ -439,18 +543,17 @@ router.get('/health', async (req, res, next) => {
     };
 
     const departmentScores = scopedDepts.map((d) => {
-      const deptProjects = scopedProjects.filter((p) => p.department_id === d.id);
-      const deptProjectIds = new Set(deptProjects.map((p) => p.id));
-      const deptOpKpis = scopedOpKpis.filter((k) => k.department_id === d.id);
+      const deptProjects = grouped.projectsByDept.get(d.id) ?? [];
+      const deptOpKpis = grouped.opKpisByDept.get(d.id) ?? [];
       return {
         department_name: d.name,
         department_code: d.code,
         has_data: deptProjects.length > 0 || selectLatestOpKpis(deptOpKpis).length > 0,
         ...computePillarScores(
           deptProjects,
-          scopedRisks.filter((r) => r.department_id === d.id || deptProjectIds.has(r.project_id)),
-          scopedActions.filter((a) => a.department_id === d.id || deptProjectIds.has(a.project_id)),
-          scopedBudgets.filter((b) => b.department_id === d.id),
+          grouped.risksByDept.get(d.id) ?? [],
+          grouped.actionsByDept.get(d.id) ?? [],
+          grouped.budgetsByDept.get(d.id) ?? [],
           deptOpKpis,
           d.id
         ),

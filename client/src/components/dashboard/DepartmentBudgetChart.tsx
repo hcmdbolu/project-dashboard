@@ -32,26 +32,35 @@ export const DepartmentBudgetChart: React.FC<DepartmentBudgetChartProps> = ({
   projects,
   campusFilter = 'ALL',
 }) => {
+  // Pre-aggregate ceilings, allocations, and spend in O(B + P) instead of O(D x (B + P))
   const data = useMemo(() => {
+    const ceilingByDept = new Map<string, number>();
+    for (const b of budgets) {
+      if (b.status !== 'Approved') continue;
+      const amt = getBudgetAmountForCampus(b, 'approved', campusFilter);
+      ceilingByDept.set(b.department_id, (ceilingByDept.get(b.department_id) ?? 0) + amt);
+    }
+
+    const projectTotalsByDept = new Map<string, { allocated: number; spend: number }>();
+    for (const p of projects) {
+      const curr = projectTotalsByDept.get(p.department_id);
+      const alloc = Number(p.approved_budget || 0);
+      const spend = Number(p.actual_spend || 0);
+      if (curr) {
+        curr.allocated += alloc;
+        curr.spend += spend;
+      } else {
+        projectTotalsByDept.set(p.department_id, { allocated: alloc, spend });
+      }
+    }
+
     return departments.map((dept) => {
-      // Sum approved fiscal budget envelopes for this department (scoped to active campus if selected)
-      const ceiling = budgets
-        .filter((b) => b.department_id === dept.id && b.status === 'Approved')
-        .reduce((s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
-
-      // Sum project-level approved budgets and spent totals for this department
-      const deptProjects = projects.filter((p) => p.department_id === dept.id);
-      const allocated = deptProjects.reduce(
-        (s, p) => s + Number(p.approved_budget || 0),
-        0
-      );
-      const spend = deptProjects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
-
+      const totals = projectTotalsByDept.get(dept.id);
       return {
         department: dept.name,
-        Ceiling: ceiling,
-        Allocated: allocated,
-        Spend: spend,
+        Ceiling: ceilingByDept.get(dept.id) ?? 0,
+        Allocated: totals?.allocated ?? 0,
+        Spend: totals?.spend ?? 0,
       };
     });
   }, [budgets, campusFilter, departments, projects]);

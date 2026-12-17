@@ -1,5 +1,6 @@
 // Load .env variables into process.env before importing routes/clients
 import 'dotenv/config';
+import { gzip } from 'node:zlib';
 import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
@@ -37,6 +38,48 @@ app.use(
 );
 // Parse JSON request bodies up to 2 MB (supports bulk Excel project imports)
 app.use(express.json({ limit: '2mb' }));
+
+// Lightweight native gzip response compression for JSON/CSV payloads > 1 KB (cuts bandwidth by ~80%)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const acceptEncoding = req.headers['accept-encoding'] || '';
+  if (!acceptEncoding.includes('gzip')) {
+    next();
+    return;
+  }
+
+  const originalSend = res.send.bind(res);
+  res.send = ((body?: unknown): Response => {
+    if (res.headersSent || res.getHeader('Content-Encoding')) {
+      return originalSend(body);
+    }
+
+    let buf: Buffer | null = null;
+    if (typeof body === 'string') {
+      buf = Buffer.from(body, 'utf8');
+    } else if (Buffer.isBuffer(body)) {
+      buf = body;
+    }
+
+    // Only compress text/JSON/CSV responses larger than 1 KB
+    if (!buf || buf.length < 1024) {
+      return originalSend(body);
+    }
+
+    gzip(buf, (err, compressed) => {
+      if (err || res.headersSent) {
+        originalSend(body);
+        return;
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      originalSend(compressed);
+    });
+    return res;
+  }) as Response['send'];
+
+  next();
+});
 
 // Lightweight root endpoint so platform root probes return 200 OK instead of 404
 app.get('/', (_req: Request, res: Response) => {

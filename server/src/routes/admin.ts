@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getSupabaseAdmin } from '../lib/supabaseAdmin.js';
-import { AppRole, authenticate, requireRole } from '../middleware/auth.js';
+import { fetchAllRows } from '../lib/supabaseFetch.js';
+import {
+  AppRole,
+  authenticate,
+  invalidateAuthCacheForUser,
+  requireRole,
+} from '../middleware/auth.js';
 
 const router = Router();
 
@@ -39,49 +45,65 @@ router.use(authenticate);
 router.use(requireRole(['Super Admin', 'Department Admin']));
 
 // GET /api/admin/users — list user directory (Super Admin sees all; Dept Admin sees own dept only)
-// Enriches each profile with Supabase Auth's built-in last_sign_in_at timestamp (no schema changes required)
+// Runs paginated profiles query and Auth last_sign_in_at lookup in parallel for low latency at scale
 router.get('/users', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
-    let query = supabase
-      .from('profiles')
-      .select('id, email, full_name, role, department_id, campus, created_at, updated_at')
-      .order('created_at', { ascending: true });
-
-    if (req.user?.role === 'Department Admin') {
-      // Fail closed if Department Admin has no assigned department
-      if (!req.user.departmentId) {
-        res.json({ users: [] });
-        return;
-      }
-      query = query.eq('department_id', req.user.departmentId);
+    const isDeptAdmin = req.user?.role === 'Department Admin';
+    if (isDeptAdmin && !req.user?.departmentId) {
+      res.json({ users: [] });
+      return;
     }
+    const scopedDeptId = isDeptAdmin ? req.user?.departmentId ?? null : null;
 
-    const { data, error } = await query;
-    if (error) throw error;
+    const loadProfiles = fetchAllRows<{
+      id: string;
+      email: string;
+      full_name: string;
+      role: string;
+      department_id: string | null;
+      campus: string;
+      created_at: string;
+      updated_at: string;
+    }>((from, to) => {
+      let query = supabase
+        .from('profiles')
+        .select('id, email, full_name, role, department_id, campus, created_at, updated_at')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to);
+      if (scopedDeptId) {
+        query = query.eq('department_id', scopedDeptId);
+      }
+      return query;
+    });
 
-    // Fetch last_sign_in_at from Supabase Auth admin API (paginated safely) to distinguish Offline vs Never Signed In
-    const lastSignInById = new Map<string, string | null>();
-    try {
-      let page = 1;
-      const perPage = 1000;
-      while (true) {
-        const { data: authPage, error: authErr } = await supabase.auth.admin.listUsers({
-          page,
-          perPage,
-        });
-        if (authErr || !authPage?.users?.length) break;
-        for (const authUser of authPage.users) {
-          lastSignInById.set(authUser.id, authUser.last_sign_in_at ?? null);
+    const loadLastSignIns = async (): Promise<Map<string, string | null>> => {
+      const map = new Map<string, string | null>();
+      try {
+        let page = 1;
+        const perPage = 1000;
+        while (true) {
+          const { data: authPage, error: authErr } = await supabase.auth.admin.listUsers({
+            page,
+            perPage,
+          });
+          if (authErr || !authPage?.users?.length) break;
+          for (const authUser of authPage.users) {
+            map.set(authUser.id, authUser.last_sign_in_at ?? null);
+          }
+          if (authPage.users.length < perPage) break;
+          page += 1;
         }
-        if (authPage.users.length < perPage) break;
-        page += 1;
+      } catch (authListErr) {
+        console.warn('[admin/users] Could not read auth last_sign_in_at:', authListErr);
       }
-    } catch (authListErr) {
-      console.warn('[admin/users] Could not read auth last_sign_in_at:', authListErr);
-    }
+      return map;
+    };
 
-    const enriched = (data ?? []).map((profile) => ({
+    const [profilesData, lastSignInById] = await Promise.all([loadProfiles, loadLastSignIns()]);
+
+    const enriched = profilesData.map((profile) => ({
       ...profile,
       last_sign_in_at: lastSignInById.get(profile.id) ?? null,
     }));
@@ -223,6 +245,7 @@ router.patch('/users/:id/role', async (req, res, next) => {
       .single();
 
     if (error) throw error;
+    invalidateAuthCacheForUser(targetUserId);
     res.json({ user: data });
   } catch (err) {
     next(err);
@@ -262,6 +285,7 @@ router.delete('/users/:id', async (req, res, next) => {
       return;
     }
 
+    invalidateAuthCacheForUser(targetUserId);
     res.json({ deletedId: targetUserId });
   } catch (err) {
     next(err);

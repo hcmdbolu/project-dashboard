@@ -9,19 +9,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  DEMO_ACTIONS,
-  DEMO_AUDIT_LOGS,
-  DEMO_BUDGETS,
-  DEMO_CATEGORIES,
-  DEMO_DEPARTMENTS,
-  DEMO_HEALTH_SNAPSHOTS,
-  DEMO_OPERATIONAL_KPIS,
-  DEMO_PROJECTS,
-  DEMO_RISKS,
-  DEMO_STRATEGIC_PILLARS,
-  DEMO_USERS,
-} from '../data/demoData';
-import {
   computePortfolioKpis,
   computePriorityScore,
   createEmptyCampusBudgets,
@@ -31,6 +18,7 @@ import {
   sumCampusBudgets,
 } from '../lib/formatters';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { fetchAllRows } from '../lib/supabaseFetch';
 import {
   AuditLog,
   BudgetStatus,
@@ -210,68 +198,68 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Stable identity key: changes only on real sign-in/out, never on silent token refreshes
   const userId = session?.user?.id ?? null;
 
-  const [departments, setDepartments] = useState<Department[]>(
-    isSupabaseConfigured ? [] : DEMO_DEPARTMENTS
-  );
-  const [categories, setCategories] = useState<CategoryItem[]>(
-    isSupabaseConfigured ? [] : DEMO_CATEGORIES
-  );
-  const [profiles, setProfiles] = useState<Profile[]>(
-    isSupabaseConfigured ? [] : DEMO_USERS
-  );
-  const [budgets, setBudgets] = useState<DepartmentBudget[]>(
-    isSupabaseConfigured ? [] : DEMO_BUDGETS
-  );
-  const [rawProjects, setRawProjects] = useState<Project[]>(
-    isSupabaseConfigured ? [] : DEMO_PROJECTS
-  );
-  const [projectOwners, setProjectOwners] = useState<ProjectOwnerEntry[]>(() =>
-    isSupabaseConfigured
-      ? []
-      : DEMO_PROJECTS.flatMap((p) =>
-          (p.owner_ids ?? []).map((user_id) => ({ project_id: p.id, user_id }))
-        )
-  );
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [budgets, setBudgets] = useState<DepartmentBudget[]>([]);
+  const [rawProjects, setRawProjects] = useState<Project[]>([]);
+  const [projectOwners, setProjectOwners] = useState<ProjectOwnerEntry[]>([]);
   const [projectDepartmentOwners, setProjectDepartmentOwners] = useState<
     ProjectDepartmentOwnerEntry[]
-  >(() =>
-    isSupabaseConfigured
-      ? []
-      : DEMO_PROJECTS.flatMap((p) =>
-          (p.owner_department_ids ?? []).map((department_id) => ({
-            project_id: p.id,
-            department_id,
-          }))
-        )
-  );
-  const [rawRisks, setRawRisks] = useState<Risk[]>(
-    isSupabaseConfigured ? [] : DEMO_RISKS
-  );
-  const [rawActions, setRawActions] = useState<LeadershipAction[]>(
-    isSupabaseConfigured ? [] : DEMO_ACTIONS
-  );
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(
-    isSupabaseConfigured ? [] : DEMO_AUDIT_LOGS
-  );
-  const [strategicPillars, setStrategicPillars] = useState<StrategicPillar[]>(
-    isSupabaseConfigured ? [] : DEMO_STRATEGIC_PILLARS
-  );
-  const [rawOperationalKpis, setRawOperationalKpis] = useState<DepartmentOperationalKpi[]>(
-    isSupabaseConfigured ? [] : DEMO_OPERATIONAL_KPIS
-  );
-  const [healthSnapshots, setHealthSnapshots] = useState<HealthScoreSnapshot[]>(
-    isSupabaseConfigured ? [] : DEMO_HEALTH_SNAPSHOTS
-  );
+  >([]);
+  const [rawRisks, setRawRisks] = useState<Risk[]>([]);
+  const [rawActions, setRawActions] = useState<LeadershipAction[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [strategicPillars, setStrategicPillars] = useState<StrategicPillar[]>([]);
+  const [rawOperationalKpis, setRawOperationalKpis] = useState<DepartmentOperationalKpi[]>([]);
+  const [healthSnapshots, setHealthSnapshots] = useState<HealthScoreSnapshot[]>([]);
   const [selectedDepartmentId, setSelectedDepartmentIdState] = useState<string | 'ALL'>(
     'ALL'
   );
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [loading, setLoading] = useState<boolean>(true);
   const [realtimeConnected, setRealtimeConnected] = useState<boolean>(
     !isSupabaseConfigured
   );
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [seenOnlineUserIds, setSeenOnlineUserIds] = useState<string[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Lazy-load demo fixtures ONLY when Supabase is unconfigured (keeps 35 KB out of live production bundles)
+  useEffect(() => {
+    if (isSupabaseConfigured) return;
+    let active = true;
+    void import('../data/demoData').then((mod) => {
+      if (!active) return;
+      setDepartments(mod.DEMO_DEPARTMENTS);
+      setCategories(mod.DEMO_CATEGORIES);
+      setProfiles(mod.DEMO_USERS);
+      setBudgets(mod.DEMO_BUDGETS);
+      setRawProjects(mod.DEMO_PROJECTS);
+      setProjectOwners(
+        mod.DEMO_PROJECTS.flatMap((p) =>
+          (p.owner_ids ?? []).map((user_id) => ({ project_id: p.id, user_id }))
+        )
+      );
+      setProjectDepartmentOwners(
+        mod.DEMO_PROJECTS.flatMap((p) =>
+          (p.owner_department_ids ?? []).map((department_id) => ({
+            project_id: p.id,
+            department_id,
+          }))
+        )
+      );
+      setRawRisks(mod.DEMO_RISKS);
+      setRawActions(mod.DEMO_ACTIONS);
+      setAuditLogs(mod.DEMO_AUDIT_LOGS);
+      setStrategicPillars(mod.DEMO_STRATEGIC_PILLARS);
+      setRawOperationalKpis(mod.DEMO_OPERATIONAL_KPIS);
+      setHealthSnapshots(mod.DEMO_HEALTH_SNAPSHOTS);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Lock selectedDepartmentId for non-org-wide roles
   useEffect(() => {
@@ -305,143 +293,250 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }, 4500);
   }, []);
 
-  // Fetch all portfolio entities concurrently from Supabase when authenticated, or clear state on sign-out
-  // `silent` background refreshes (realtime events) skip the loading spinner and error toasts
-  const fetchCore = useCallback(async (silent: boolean) => {
-    if (!isSupabaseConfigured || !supabase) {
-      setLoading(false);
-      return;
-    }
-    if (!userId) {
-      setDepartments([]);
-      setCategories([]);
-      setProfiles([]);
-      setBudgets([]);
-      setRawProjects([]);
-      setProjectOwners([]);
-      setProjectDepartmentOwners([]);
-      setRawRisks([]);
-      setRawActions([]);
-      setAuditLogs([]);
-      setStrategicPillars([]);
-      setRawOperationalKpis([]);
-      setHealthSnapshots([]);
-      setLoading(false);
-      return;
-    }
+  // Table-specific paginated fetchers so large tables (>1,000 rows) never silently truncate
+  // and Realtime updates only reload the exact table(s) that changed instead of all 13 tables
+  const refreshTables = useCallback(
+    async (tables: Iterable<string>): Promise<{ message: string } | null> => {
+      const client = supabase;
+      if (!isSupabaseConfigured || !client || !userId) return null;
 
-    if (!silent) setLoading(true);
-    const [
-      deptRes,
-      catRes,
-      profRes,
-      budRes,
-      projRes,
-      projOwnersRes,
-      projDeptOwnersRes,
-      riskRes,
-      actionRes,
-      auditRes,
-      pillarRes,
-      opKpiRes,
-      snapshotRes,
-    ] = await Promise.all([
-      supabase.from('departments').select('*').order('name', { ascending: true }),
-      supabase.from('categories').select('*').order('name', { ascending: true }),
-      supabase
-        .from('profiles')
-        .select('id, full_name, email, role, department_id, campus')
-        .order('full_name', { ascending: true }),
-      supabase
-        .from('department_budgets')
-        .select('*')
-        .order('updated_at', { ascending: false }),
-      supabase
-        .from('projects')
-        .select('*')
-        .order('priority_score', { ascending: false }),
-      supabase.from('project_owners').select('project_id, user_id, created_at'),
-      supabase
-        .from('project_department_owners')
-        .select('project_id, department_id, created_at'),
-      supabase.from('risks').select('*').order('created_at', { ascending: false }),
-      supabase
-        .from('leadership_actions')
-        .select('*')
-        .order('due_date', { ascending: true }),
-      supabase
-        .from('audit_logs')
-        .select('*')
-        .order('changed_at', { ascending: false })
-        .limit(200),
-      supabase.from('strategic_pillars').select('*').order('sort_order', { ascending: true }),
-      supabase
-        .from('department_operational_kpis')
-        .select('*')
-        .order('period_month', { ascending: false }),
-      supabase
-        .from('health_score_snapshots')
-        .select('*')
-        .order('snapshot_date', { ascending: false })
-        .limit(60),
-    ]);
+      const unique = Array.from(new Set(tables));
+      if (unique.length === 0) return null;
 
-    const firstError =
-      deptRes.error ||
-      catRes.error ||
-      profRes.error ||
-      budRes.error ||
-      projRes.error ||
-      projOwnersRes.error ||
-      projDeptOwnersRes.error ||
-      riskRes.error ||
-      actionRes.error;
-
-    if (firstError) {
-      if (silent) {
-        console.error('[Portfolio] Background refresh failed:', firstError.message);
-      } else {
-        pushToast({
-          type: 'error',
-          title: 'Failed to load portfolio data',
-          message: firstError.message,
-        });
-      }
-    } else {
-      setDepartments((deptRes.data ?? []) as Department[]);
-      setCategories((catRes.data ?? []) as CategoryItem[]);
-      setProfiles((profRes.data ?? []) as Profile[]);
-      setBudgets(((budRes.data ?? []) as DepartmentBudget[]).map(normalizeBudgetRow));
-      setRawProjects(((projRes.data ?? []) as Project[]).map(normalizeProjectRow));
-      setProjectOwners((projOwnersRes.data ?? []) as ProjectOwnerEntry[]);
-      setProjectDepartmentOwners(
-        (projDeptOwnersRes.data ?? []) as ProjectDepartmentOwnerEntry[]
+      const results = await Promise.all(
+        unique.map(async (table): Promise<{ message: string } | null> => {
+          switch (table) {
+            case 'departments': {
+              const res = await fetchAllRows<Department>((from, to) =>
+                client
+                  .from('departments')
+                  .select('id, name, code, description, created_at')
+                  .order('name', { ascending: true })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setDepartments(res.data);
+              return null;
+            }
+            case 'categories': {
+              const res = await fetchAllRows<CategoryItem>((from, to) =>
+                client
+                  .from('categories')
+                  .select('id, name, department_id, created_by, created_at')
+                  .order('name', { ascending: true })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setCategories(res.data);
+              return null;
+            }
+            case 'profiles': {
+              const res = await fetchAllRows<Profile>((from, to) =>
+                client
+                  .from('profiles')
+                  .select('id, full_name, email, role, department_id, campus')
+                  .order('full_name', { ascending: true })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setProfiles(res.data);
+              return null;
+            }
+            case 'department_budgets': {
+              const res = await fetchAllRows<DepartmentBudget>((from, to) =>
+                client
+                  .from('department_budgets')
+                  .select('*')
+                  .order('updated_at', { ascending: false })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setBudgets(res.data.map(normalizeBudgetRow));
+              return null;
+            }
+            case 'projects': {
+              const res = await fetchAllRows<Project>((from, to) =>
+                client
+                  .from('projects')
+                  .select('*')
+                  .order('priority_score', { ascending: false })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setRawProjects(res.data.map(normalizeProjectRow));
+              return null;
+            }
+            case 'project_owners': {
+              const res = await fetchAllRows<ProjectOwnerEntry>((from, to) =>
+                client
+                  .from('project_owners')
+                  .select('project_id, user_id, created_at')
+                  .order('project_id', { ascending: true })
+                  .order('user_id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setProjectOwners(res.data);
+              return null;
+            }
+            case 'project_department_owners': {
+              const res = await fetchAllRows<ProjectDepartmentOwnerEntry>((from, to) =>
+                client
+                  .from('project_department_owners')
+                  .select('project_id, department_id, created_at')
+                  .order('project_id', { ascending: true })
+                  .order('department_id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setProjectDepartmentOwners(res.data);
+              return null;
+            }
+            case 'risks': {
+              const res = await fetchAllRows<Risk>((from, to) =>
+                client
+                  .from('risks')
+                  .select('*')
+                  .order('created_at', { ascending: false })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setRawRisks(res.data);
+              return null;
+            }
+            case 'leadership_actions': {
+              const res = await fetchAllRows<LeadershipAction>((from, to) =>
+                client
+                  .from('leadership_actions')
+                  .select('*')
+                  .order('due_date', { ascending: true })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (res.error) return res.error;
+              setRawActions(res.data);
+              return null;
+            }
+            case 'strategic_pillars': {
+              const res = await client
+                .from('strategic_pillars')
+                .select('*')
+                .order('sort_order', { ascending: true });
+              if (!res.error) {
+                setStrategicPillars((res.data ?? []) as StrategicPillar[]);
+              }
+              return null;
+            }
+            case 'department_operational_kpis': {
+              const res = await fetchAllRows<DepartmentOperationalKpi>((from, to) =>
+                client
+                  .from('department_operational_kpis')
+                  .select('*')
+                  .order('period_month', { ascending: false })
+                  .order('id', { ascending: true })
+                  .range(from, to)
+              );
+              if (!res.error) {
+                setRawOperationalKpis(res.data.map(normalizeOperationalKpiRow));
+              }
+              return null;
+            }
+            case 'health_score_snapshots': {
+              const res = await client
+                .from('health_score_snapshots')
+                .select('*')
+                .order('snapshot_date', { ascending: false })
+                .limit(120);
+              if (!res.error) {
+                setHealthSnapshots(
+                  ((res.data ?? []) as HealthScoreSnapshot[]).map(normalizeSnapshotRow)
+                );
+              }
+              return null;
+            }
+            default:
+              return null;
+          }
+        })
       );
-      setRawRisks((riskRes.data ?? []) as Risk[]);
-      setRawActions((actionRes.data ?? []) as LeadershipAction[]);
-      setAuditLogs((auditRes.data ?? []) as AuditLog[]);
-      if (!pillarRes.error) {
-        setStrategicPillars((pillarRes.data ?? []) as StrategicPillar[]);
+
+      return results.find((err) => err !== null) ?? null;
+    },
+    [userId]
+  );
+
+  // Fetch core portfolio tables on sign-in (omitting global audit_logs, which load lazily per project)
+  const fetchCore = useCallback(
+    async (silent: boolean, includeExecutive = false) => {
+      if (!isSupabaseConfigured || !supabase) {
+        return;
       }
-      if (!opKpiRes.error) {
-        setRawOperationalKpis(
-          ((opKpiRes.data ?? []) as DepartmentOperationalKpi[]).map(normalizeOperationalKpiRow)
+      if (!userId) {
+        setDepartments([]);
+        setCategories([]);
+        setProfiles([]);
+        setBudgets([]);
+        setRawProjects([]);
+        setProjectOwners([]);
+        setProjectDepartmentOwners([]);
+        setRawRisks([]);
+        setRawActions([]);
+        setAuditLogs([]);
+        setStrategicPillars([]);
+        setRawOperationalKpis([]);
+        setHealthSnapshots([]);
+        setLoading(false);
+        return;
+      }
+
+      if (!silent) setLoading(true);
+      const coreTables = [
+        'departments',
+        'categories',
+        'profiles',
+        'department_budgets',
+        'projects',
+        'project_owners',
+        'project_department_owners',
+        'risks',
+        'leadership_actions',
+      ];
+      if (includeExecutive) {
+        coreTables.push(
+          'strategic_pillars',
+          'department_operational_kpis',
+          'health_score_snapshots'
         );
       }
-      if (!snapshotRes.error) {
-        setHealthSnapshots(
-          ((snapshotRes.data ?? []) as HealthScoreSnapshot[]).map(normalizeSnapshotRow)
-        );
+
+      const firstError = await refreshTables(coreTables);
+      if (firstError) {
+        if (silent) {
+          console.error('[Portfolio] Background refresh failed:', firstError.message);
+        } else {
+          pushToast({
+            type: 'error',
+            title: 'Failed to load portfolio data',
+            message: firstError.message,
+          });
+        }
       }
-    }
-    setLoading(false);
-  }, [pushToast, userId]);
+      setLoading(false);
+    },
+    [pushToast, refreshTables, userId]
+  );
 
   // Crash-safe wrapper guaranteeing the loading flag always resets, even on network exceptions
   const fetchAll = useCallback(
-    async (silent: boolean) => {
+    async (silent: boolean, includeExecutive = false) => {
       try {
-        await fetchCore(silent);
+        await fetchCore(silent, includeExecutive);
       } catch (err) {
         console.error('[Portfolio] Data load failed:', err);
         if (!silent) {
@@ -459,30 +554,57 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   // Manual refresh used by the header Refresh button and post-import reloads
-  const refreshAll = useCallback(() => fetchAll(false), [fetchAll]);
+  const refreshAll = useCallback(
+    () => fetchAll(false, isSuperAdmin),
+    [fetchAll, isSuperAdmin]
+  );
 
-  // Debounce bursts of realtime events (bulk imports, multi-row edits) into one background refresh
+  // Debounce bursts of realtime events into a targeted refresh of ONLY the changed table(s)
   const refreshTimerRef = useRef<number | null>(null);
-  const scheduleRefresh = useCallback(() => {
-    if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = window.setTimeout(() => {
-      refreshTimerRef.current = null;
-      void fetchAll(true);
-    }, 800);
-  }, [fetchAll]);
+  const dirtyTablesRef = useRef<Set<string>>(new Set());
+  const scheduleTableRefresh = useCallback(
+    (table: string) => {
+      dirtyTablesRef.current.add(table);
+      if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = window.setTimeout(() => {
+        refreshTimerRef.current = null;
+        const tablesToSync = Array.from(dirtyTablesRef.current);
+        dirtyTablesRef.current.clear();
+        void refreshTables(tablesToSync).catch((err) => {
+          console.error('[Portfolio] Realtime table sync failed:', err);
+        });
+      }, 800);
+    },
+    [refreshTables]
+  );
 
-  // Trigger initial data load whenever the signed-in user changes (not on silent token refreshes)
+  // Load core tables once whenever the signed-in user changes (independent of role resolution timing)
   useEffect(() => {
-    void fetchAll(false);
+    void fetchAll(false, false);
   }, [fetchAll]);
 
-  // Subscribe to Supabase Realtime Postgres change events across all portfolio tables
+  // Load Super Admin-only Executive Evolution tables ONLY for Super Admin sessions
+  useEffect(() => {
+    if (!isSupabaseConfigured || !userId) return;
+    if (!isSuperAdmin) {
+      setStrategicPillars([]);
+      setRawOperationalKpis([]);
+      setHealthSnapshots([]);
+      return;
+    }
+    void refreshTables([
+      'strategic_pillars',
+      'department_operational_kpis',
+      'health_score_snapshots',
+    ]);
+  }, [isSuperAdmin, refreshTables, userId]);
+
+  // Subscribe to Supabase Realtime Postgres change events with targeted per-table refreshes
   useEffect(() => {
     const client = supabase;
     if (!isSupabaseConfigured || !client || !userId) return;
 
-    let channel = client.channel('gsl-enterprise-realtime');
-    [
+    const watchedTables = [
       'departments',
       'categories',
       'department_budgets',
@@ -491,13 +613,17 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       'project_department_owners',
       'risks',
       'leadership_actions',
-      'department_operational_kpis',
-      'health_score_snapshots',
-    ].forEach((table) => {
+      ...(isSuperAdmin
+        ? ['department_operational_kpis', 'health_score_snapshots']
+        : []),
+    ];
+
+    let channel = client.channel('gsl-enterprise-realtime');
+    watchedTables.forEach((table) => {
       channel = channel.on(
         'postgres_changes',
         { event: '*', schema: 'public', table },
-        scheduleRefresh
+        () => scheduleTableRefresh(table)
       );
     });
     channel.subscribe((status) => {
@@ -509,9 +635,10 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         window.clearTimeout(refreshTimerRef.current);
         refreshTimerRef.current = null;
       }
+      dirtyTablesRef.current.clear();
       client.removeChannel(channel);
     };
-  }, [scheduleRefresh, userId]);
+  }, [isSuperAdmin, scheduleTableRefresh, userId]);
 
   // Track real-time online user presence across active sessions (Supabase Realtime Presence or Demo Persona)
   useEffect(() => {
@@ -2120,63 +2247,119 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [isSuperAdmin, pushToast, refreshAll, session?.access_token]);
 
+  const contextValue = useMemo<PortfolioContextValue>(
+    () => ({
+      departments,
+      categories,
+      profiles,
+      budgets: visibleBudgets,
+      allVisibleBudgets,
+      projects: visibleProjects,
+      allVisibleProjects,
+      risks: visibleRisks,
+      allVisibleRisks,
+      actions: visibleActions,
+      allVisibleActions,
+      auditLogs,
+      strategicPillars,
+      operationalKpis: visibleOperationalKpis,
+      healthSnapshots,
+      kpis,
+      selectedDepartmentId,
+      setSelectedDepartmentId,
+      activeDepartment,
+      loading,
+      realtimeConnected,
+      onlineUserIds,
+      seenOnlineUserIds,
+      toasts,
+      dismissToast,
+      pushToast,
+      refreshAll,
+      getDepartmentName,
+      getCategoryName,
+      getPillarName,
+      getProfileName,
+      upsertOperationalKpi,
+      deleteOperationalKpi,
+      captureHealthSnapshot,
+      createCategory,
+      createDepartment,
+      updateDepartment,
+      deleteDepartment,
+      submitDepartmentBudget,
+      reviewDepartmentBudget,
+      deleteDepartmentBudget,
+      updateProjectInline,
+      createProject,
+      updateProject,
+      bulkImportProjects,
+      deleteProject,
+      createRisk,
+      updateRisk,
+      deleteRisk,
+      createAction,
+      updateAction,
+      deleteAction,
+    }),
+    [
+      activeDepartment,
+      allVisibleActions,
+      allVisibleBudgets,
+      allVisibleProjects,
+      allVisibleRisks,
+      auditLogs,
+      bulkImportProjects,
+      captureHealthSnapshot,
+      categories,
+      createAction,
+      createCategory,
+      createDepartment,
+      createProject,
+      createRisk,
+      deleteAction,
+      deleteDepartment,
+      deleteDepartmentBudget,
+      deleteOperationalKpi,
+      deleteProject,
+      deleteRisk,
+      departments,
+      dismissToast,
+      getCategoryName,
+      getDepartmentName,
+      getPillarName,
+      getProfileName,
+      healthSnapshots,
+      kpis,
+      loading,
+      onlineUserIds,
+      profiles,
+      pushToast,
+      realtimeConnected,
+      refreshAll,
+      reviewDepartmentBudget,
+      seenOnlineUserIds,
+      selectedDepartmentId,
+      setSelectedDepartmentId,
+      strategicPillars,
+      submitDepartmentBudget,
+      toasts,
+      updateAction,
+      updateDepartment,
+      updateProject,
+      updateProjectInline,
+      updateRisk,
+      upsertOperationalKpi,
+      visibleActions,
+      visibleBudgets,
+      visibleOperationalKpis,
+      visibleProjects,
+      visibleRisks,
+    ]
+  );
+
   return (
-    <PortfolioContext.Provider
-      value={{
-        departments,
-        categories,
-        profiles,
-        budgets: visibleBudgets,
-        allVisibleBudgets,
-        projects: visibleProjects,
-        allVisibleProjects,
-        risks: visibleRisks,
-        allVisibleRisks,
-        actions: visibleActions,
-        allVisibleActions,
-        auditLogs,
-        strategicPillars,
-        operationalKpis: visibleOperationalKpis,
-        healthSnapshots,
-        kpis,
-        selectedDepartmentId,
-        setSelectedDepartmentId,
-        activeDepartment,
-        loading,
-        realtimeConnected,
-        onlineUserIds,
-        seenOnlineUserIds,
-        toasts,
-        dismissToast,
-        pushToast,
-        refreshAll,
-        getDepartmentName,
-        getCategoryName,
-        getPillarName,
-        getProfileName,
-        upsertOperationalKpi,
-        deleteOperationalKpi,
-        captureHealthSnapshot,
-        createCategory,
-        createDepartment,
-        updateDepartment,
-        deleteDepartment,
-        submitDepartmentBudget,
-        reviewDepartmentBudget,
-        deleteDepartmentBudget,
-        updateProjectInline,
-        createProject,
-        updateProject,
-        bulkImportProjects,
-        deleteProject,
-        createRisk,
-        updateRisk,
-        deleteRisk,
-        createAction,
-        updateAction,
-        deleteAction,
-      }}
-    >
+    <PortfolioContext.Provider value={contextValue}>
       {children}
     </PortfolioContext.Provider>
   );

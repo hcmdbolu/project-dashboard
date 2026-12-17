@@ -1,5 +1,5 @@
 // Master Project Portfolio tracker supporting multi-criteria filtering, inline updates, drawer preview, Excel import, and CSV export
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { ExcelImportModal } from '../components/portfolio/ExcelImportModal';
 import { PortfolioTable } from '../components/portfolio/PortfolioTable';
@@ -106,9 +106,12 @@ export const MasterPortfolioPage: React.FC = () => {
     }
   }, [ownerFilter, ownerOptions]);
 
+  // Defer free-text filtering so search typing stays 60fps even with thousands of projects
+  const deferredSearch = useDeferredValue(search);
+
   // Apply campus, category, RAG status, owner, and null-safe free-text filters across visible projects
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = deferredSearch.trim().toLowerCase();
     return projects.filter((p) => {
       if (campusFilter !== 'ALL' && p.campus !== campusFilter) return false;
       if (categoryFilter !== 'ALL' && p.category_id !== categoryFilter) return false;
@@ -141,7 +144,7 @@ export const MasterPortfolioPage: React.FC = () => {
     categoryFilter,
     ragFilter,
     ownerFilter,
-    search,
+    deferredSearch,
     getDepartmentName,
   ]);
 

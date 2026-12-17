@@ -21,19 +21,43 @@ import {
 // Currency code injected via Vite env, defaulting to Nigerian Naira (NGN)
 const CURRENCY_CODE = (import.meta.env.VITE_CURRENCY_CODE as string | undefined) || 'NGN';
 
+// Module-level cached Intl formatters (~50-100x faster than constructing Intl per cell in large tables)
+let standardCurrencyFormatter: Intl.NumberFormat | null = null;
+let compactCurrencyFormatter: Intl.NumberFormat | null = null;
+let shortDateFormatter: Intl.DateTimeFormat | null = null;
+
+try {
+  standardCurrencyFormatter = new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: CURRENCY_CODE,
+    notation: 'standard',
+    maximumFractionDigits: 0,
+  });
+  compactCurrencyFormatter = new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: CURRENCY_CODE,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  });
+  shortDateFormatter = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+} catch {
+  standardCurrencyFormatter = null;
+  compactCurrencyFormatter = null;
+  shortDateFormatter = null;
+}
+
 // Format numeric amounts in NGN using either compact (e.g. ₦12.5M) or full notation
 export function formatCurrency(amount: number, compact = false): string {
   const safeValue = Number.isFinite(amount) ? amount : 0;
-  try {
-    return new Intl.NumberFormat('en-NG', {
-      style: 'currency',
-      currency: CURRENCY_CODE,
-      notation: compact ? 'compact' : 'standard',
-      maximumFractionDigits: compact ? 1 : 0,
-    }).format(safeValue);
-  } catch {
-    return `${CURRENCY_CODE} ${safeValue.toLocaleString()}`;
+  const formatter = compact ? compactCurrencyFormatter : standardCurrencyFormatter;
+  if (formatter) {
+    return formatter.format(safeValue);
   }
+  return `${CURRENCY_CODE} ${safeValue.toLocaleString()}`;
 }
 
 // Convert YYYY-MM-DD ISO strings into readable "DD MMM YYYY" strings
@@ -41,6 +65,9 @@ export function formatDate(dateString?: string | null): string {
   if (!dateString) return '—';
   const parsed = new Date(`${dateString}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return dateString;
+  if (shortDateFormatter) {
+    return shortDateFormatter.format(parsed);
+  }
   return parsed.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -203,7 +230,7 @@ export function getBudgetAmountForCampus(
   return normalized[campusFilter] ?? 0;
 }
 
-// Aggregate scoped portfolio arrays into the executive KPI summary object
+// Aggregate scoped portfolio arrays into the executive KPI summary object in a single linear pass
 export function computePortfolioKpis(
   projects: Project[],
   risks: Risk[],
@@ -211,48 +238,79 @@ export function computePortfolioKpis(
   budgets: DepartmentBudget[] = [],
   campusFilter: Campus | 'ALL' = 'ALL'
 ): PortfolioKpis {
+  const today = getTodayIso();
   const totalProjects = projects.length;
-  const completedProjects = projects.filter(
-    (p) =>
-      p.rag_status === 'Blue' ||
-      p.schedule_status === 'Completed' ||
-      p.percent_complete >= 100
-  ).length;
-  const onTrackProjects = projects.filter((p) => p.rag_status === 'Green').length;
-  const attentionNeededProjects = projects.filter((p) => p.rag_status === 'Amber').length;
-  const criticalProjects = projects.filter((p) => p.rag_status === 'Red').length;
-  const behindScheduleProjects = projects.filter(isProjectBehindSchedule).length;
+
+  let completedProjects = 0;
+  let onTrackProjects = 0;
+  let attentionNeededProjects = 0;
+  let criticalProjects = 0;
+  let behindScheduleProjects = 0;
+  let percentSum = 0;
+  let allocatedBudget = 0;
+  let totalActualSpend = 0;
+
+  for (let i = 0; i < totalProjects; i++) {
+    const p = projects[i];
+    const pct = Number(p.percent_complete || 0);
+    percentSum += pct;
+    allocatedBudget += Number(p.approved_budget || 0);
+    totalActualSpend += Number(p.actual_spend || 0);
+
+    const isCompleted =
+      p.rag_status === 'Blue' || p.schedule_status === 'Completed' || pct >= 100;
+    if (isCompleted) completedProjects += 1;
+
+    if (p.rag_status === 'Green') onTrackProjects += 1;
+    else if (p.rag_status === 'Amber') attentionNeededProjects += 1;
+    else if (p.rag_status === 'Red') criticalProjects += 1;
+
+    if (
+      p.rag_status !== 'Blue' &&
+      p.schedule_status !== 'Completed' &&
+      (p.schedule_status === 'Behind Schedule' ||
+        (Boolean(p.target_end_date) && p.target_end_date < today))
+    ) {
+      behindScheduleProjects += 1;
+    }
+  }
+
   const avgPercentComplete =
-    totalProjects > 0
-      ? Math.round(
-          projects.reduce((acc, p) => acc + Number(p.percent_complete || 0), 0) /
-            totalProjects
-        )
-      : 0;
+    totalProjects > 0 ? Math.round(percentSum / totalProjects) : 0;
 
-  const departmentBudgetCeiling = budgets
-    .filter((b) => b.status === 'Approved')
-    .reduce((acc, b) => acc + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
+  let departmentBudgetCeiling = 0;
+  for (let i = 0; i < budgets.length; i++) {
+    const b = budgets[i];
+    if (b.status === 'Approved') {
+      departmentBudgetCeiling += getBudgetAmountForCampus(b, 'approved', campusFilter);
+    }
+  }
 
-  const allocatedBudget = projects.reduce(
-    (acc, p) => acc + Number(p.approved_budget || 0),
-    0
-  );
-  const totalActualSpend = projects.reduce(
-    (acc, p) => acc + Number(p.actual_spend || 0),
-    0
-  );
   const remainingBudget = allocatedBudget - totalActualSpend;
 
-  const openRisks = risks.filter((r) => r.status !== 'Closed').length;
-  const openHighCriticalRisks = risks.filter(
-    (r) =>
-      r.status !== 'Closed' && (r.severity === 'Critical' || r.severity === 'High')
-  ).length;
-  const openLeadershipActions = actions.filter((a) => a.status !== 'Closed').length;
-  const overdueLeadershipActions = actions.filter(
-    (a) => a.status === 'Overdue' || (a.status !== 'Closed' && isPastDue(a.due_date))
-  ).length;
+  let openRisks = 0;
+  let openHighCriticalRisks = 0;
+  for (let i = 0; i < risks.length; i++) {
+    const r = risks[i];
+    if (r.status !== 'Closed') {
+      openRisks += 1;
+      if (r.severity === 'Critical' || r.severity === 'High') {
+        openHighCriticalRisks += 1;
+      }
+    }
+  }
+
+  let openLeadershipActions = 0;
+  let overdueLeadershipActions = 0;
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i];
+    if (a.status !== 'Closed') {
+      openLeadershipActions += 1;
+      if (a.status === 'Overdue' || (Boolean(a.due_date) && a.due_date < today)) {
+        overdueLeadershipActions += 1;
+      }
+    }
+  }
 
   return {
     totalProjects,

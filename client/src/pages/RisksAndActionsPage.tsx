@@ -1,5 +1,5 @@
 // Centralized governance registers for managing project risks, root-cause blockers, and leadership escalation actions
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckSquare, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -10,6 +10,7 @@ import {
   SeverityBadge,
 } from '../components/ui/Badges';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { TablePagination } from '../components/ui/TablePagination';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
@@ -56,11 +57,13 @@ export const RisksAndActionsPage: React.FC = () => {
     deleteAction,
   } = usePortfolio();
 
-  // Active tab switcher, campus/status filter selects, and create-modal form states
+  // Active tab switcher, campus/status filter selects, pagination, and create-modal form states
   const [tab, setTab] = useState<'risks' | 'actions'>('risks');
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
   const [riskFilter, setRiskFilter] = useState<RiskStatus | 'ALL'>('ALL');
   const [actionFilter, setActionFilter] = useState<ActionStatus | 'ALL'>('ALL');
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
 
   const [riskModalOpen, setRiskModalOpen] = useState(false);
   const [actionModalOpen, setActionModalOpen] = useState(false);
@@ -133,6 +136,27 @@ export const RisksAndActionsPage: React.FC = () => {
     (isOrgWide && selectedDepartmentId !== 'ALL') ||
     campusFilter !== 'ALL' ||
     (tab === 'risks' ? riskFilter !== 'ALL' : actionFilter !== 'ALL');
+
+  const activeTotal = tab === 'risks' ? filteredRisks.length : filteredActions.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotal / pageSize));
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, campusFilter, riskFilter, actionFilter, selectedDepartmentId]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedRisks = useMemo(() => {
+    const start = (Math.min(page, totalPages) - 1) * pageSize;
+    return filteredRisks.slice(start, start + pageSize);
+  }, [filteredRisks, page, pageSize, totalPages]);
+
+  const paginatedActions = useMemo(() => {
+    const start = (Math.min(page, totalPages) - 1) * pageSize;
+    return filteredActions.slice(start, start + pageSize);
+  }, [filteredActions, page, pageSize, totalPages]);
 
   // Evaluate edit/delete rights against the parent project's ownership & department scope
   const canModifyRecord = (projectId: string, recordDeptId: string): boolean => {
@@ -372,14 +396,14 @@ export const RisksAndActionsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRisks.length === 0 ? (
+              {paginatedRisks.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                     No risk entries match this filter.
                   </td>
                 </tr>
               ) : (
-                filteredRisks.map((risk) => {
+                paginatedRisks.map((risk) => {
                   const proj = projectMap.get(risk.project_id);
                   const editable = canModifyRecord(risk.project_id, risk.department_id);
                   const deletable = canDeleteRecord(risk.project_id, risk.department_id);
@@ -460,6 +484,14 @@ export const RisksAndActionsPage: React.FC = () => {
               )}
             </tbody>
           </table>
+          <TablePagination
+            totalItems={filteredRisks.length}
+            currentPage={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="risks"
+          />
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
@@ -475,14 +507,14 @@ export const RisksAndActionsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredActions.length === 0 ? (
+              {paginatedActions.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                     No leadership actions match this filter.
                   </td>
                 </tr>
               ) : (
-                filteredActions.map((act) => {
+                paginatedActions.map((act) => {
                   const proj = projectMap.get(act.project_id);
                   const editable = canModifyRecord(act.project_id, act.department_id);
                   const deletable = canDeleteRecord(act.project_id, act.department_id);
@@ -577,6 +609,14 @@ export const RisksAndActionsPage: React.FC = () => {
               )}
             </tbody>
           </table>
+          <TablePagination
+            totalItems={filteredActions.length}
+            currentPage={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="actions"
+          />
         </div>
       )}
 

@@ -7,10 +7,14 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { AuthProvider } from './context/AuthContext';
 import { PortfolioProvider } from './context/PortfolioContext';
-import { ExecutiveDashboardPage } from './pages/ExecutiveDashboardPage';
 import { LoginPage } from './pages/LoginPage';
 
-// Lazy-load secondary pages so initial /login and /dashboard loads stay fast in production
+// Lazy-load authenticated route pages (including dashboard charts) so /login and initial shell paint fast
+const ExecutiveDashboardPage = lazy(() =>
+  import('./pages/ExecutiveDashboardPage').then((m) => ({
+    default: m.ExecutiveDashboardPage,
+  }))
+);
 const BudgetsPage = lazy(() =>
   import('./pages/BudgetsPage').then((m) => ({ default: m.BudgetsPage }))
 );

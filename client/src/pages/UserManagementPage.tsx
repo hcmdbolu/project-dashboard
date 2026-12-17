@@ -1,8 +1,9 @@
 // RBAC user provisioning and role/department/campus administration page backed by Express Admin API
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Shield, Trash2, X } from 'lucide-react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Plus, Search, Shield, Trash2, X } from 'lucide-react';
 import { DepartmentBadge } from '../components/ui/Badges';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { TablePagination } from '../components/ui/TablePagination';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
@@ -37,6 +38,11 @@ export const UserManagementPage: React.FC = () => {
 
   const [users, setUsers] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const [roleFilter, setRoleFilter] = useState<AppRole | 'ALL'>('ALL');
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -362,15 +368,41 @@ export const UserManagementPage: React.FC = () => {
     return { online, offline, never };
   }, [getPresenceState, users]);
 
+  const filteredUsers = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
+      if (q) {
+        const deptName = u.department_id ? getDepartmentName(u.department_id) : 'school-wide';
+        const hay = `${u.full_name} ${u.email} ${u.role} ${u.campus} ${deptName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [deferredSearch, getDepartmentName, roleFilter, users]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  useEffect(() => {
+    setPage(1);
+  }, [deferredSearch, roleFilter]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedUsers = useMemo(() => {
+    const start = (Math.min(page, totalPages) - 1) * pageSize;
+    return filteredUsers.slice(start, start + pageSize);
+  }, [filteredUsers, page, pageSize, totalPages]);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
-        <div className="flex flex-wrap items-center gap-4 text-xs font-medium tabular-nums text-slate-500">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-medium tabular-nums text-slate-500">
           <span>
             {users.length} account{users.length === 1 ? '' : 's'}
             {!isSuperAdmin ? ` · ${getDepartmentName(departmentId)}` : ''}
           </span>
-          <div className="flex flex-wrap items-center gap-3 border-l border-slate-200 pl-4">
+          <div className="flex flex-wrap items-center gap-3 border-l border-slate-200 pl-3">
             <span className="inline-flex items-center gap-1.5 text-slate-600">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               {presenceCounts.online} Online
@@ -386,14 +418,53 @@ export const UserManagementPage: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add User
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name or email..."
+              aria-label="Search users"
+              className="w-48 rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-gsl-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value as AppRole | 'ALL')}
+            aria-label="Filter users by role"
+            className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
+          >
+            <option value="ALL">All Roles</option>
+            {APP_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+          {(search !== '' || roleFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setRoleFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-gsl-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add User
+          </button>
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
@@ -416,14 +487,16 @@ export const UserManagementPage: React.FC = () => {
                   Loading user directory...
                 </td>
               </tr>
-            ) : users.length === 0 ? (
+            ) : paginatedUsers.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                  No user accounts found in this department.
+                  {users.length === 0
+                    ? 'No user accounts found in this department.'
+                    : 'No user accounts match this search filter.'}
                 </td>
               </tr>
             ) : (
-              users.map((u) => {
+              paginatedUsers.map((u) => {
                 const isSelf = u.id === profile?.id;
                 const presence = getPresenceState(u);
                 const lockedByDeptAdmin =
@@ -547,6 +620,14 @@ export const UserManagementPage: React.FC = () => {
             )}
           </tbody>
         </table>
+        <TablePagination
+          totalItems={filteredUsers.length}
+          currentPage={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="accounts"
+        />
       </div>
 
       {/* Create User Modal */}

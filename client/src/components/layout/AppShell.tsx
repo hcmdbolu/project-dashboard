@@ -19,7 +19,6 @@ import {
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePortfolio } from '../../context/PortfolioContext';
-import { DEMO_USERS } from '../../data/demoData';
 import { GOVERNANCE_META } from '../../lib/formatters';
 import { RoleBadge } from '../ui/Badges';
 import { GslLogo } from '../ui/GslLogo';
@@ -53,6 +52,7 @@ export const AppShell: React.FC = () => {
     setDemoUserById,
   } = useAuth();
   const {
+    profiles,
     realtimeConnected,
     refreshAll,
     loading,
@@ -216,7 +216,7 @@ export const AppShell: React.FC = () => {
             onChange={(e) => setDemoUserById(e.target.value)}
             className="mt-1.5 w-full rounded-lg border border-white/20 bg-gsl-900/90 px-2 py-1.5 text-xs font-medium text-white focus:border-emerald-300 focus:outline-none"
           >
-            {DEMO_USERS.map((u) => (
+            {profiles.map((u) => (
               <option key={u.id} value={u.id} className="bg-gsl-900 text-white">
                 {u.role}: {u.full_name.split(' (')[0]} (
                 {u.department_id ? getDepartmentName(u.department_id) : 'All'})

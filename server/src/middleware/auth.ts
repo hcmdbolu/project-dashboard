@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextFunction, Request, Response } from 'express';
 import { getSupabaseAdmin, getSupabaseAuthClient } from '../lib/supabaseAdmin.js';
 
@@ -28,6 +29,24 @@ declare global {
   }
 }
 
+// Short-lived bounded auth cache (30s TTL) avoiding 2 Supabase RTTs per burst API request
+const AUTH_CACHE_TTL_MS = 30_000;
+const AUTH_CACHE_MAX_ENTRIES = 500;
+const authCache = new Map<string, { user: AuthenticatedUser; expiresAt: number }>();
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+// Immediately evict cached sessions for a user after role/department change or deletion
+export function invalidateAuthCacheForUser(userId: string): void {
+  for (const [key, entry] of authCache.entries()) {
+    if (entry.user.id === userId) {
+      authCache.delete(key);
+    }
+  }
+}
+
 // Verifies the Supabase Bearer JWT and resolves the caller's role & department from public.profiles
 export async function authenticate(
   req: Request,
@@ -46,6 +65,18 @@ export async function authenticate(
     if (!token) {
       res.status(401).json({ error: 'Empty bearer token.' });
       return;
+    }
+
+    const cacheKey = hashToken(token);
+    const now = Date.now();
+    const cached = authCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      req.user = cached.user;
+      next();
+      return;
+    }
+    if (cached) {
+      authCache.delete(cacheKey);
     }
 
     // Validate JWT signature and expiry directly against Supabase Auth
@@ -70,8 +101,8 @@ export async function authenticate(
       return;
     }
 
-    // Attach verified identity to req.user for downstream route authorization
-    req.user = {
+    // Attach verified identity to req.user and populate short-TTL cache
+    const verifiedUser: AuthenticatedUser = {
       id: profile.id,
       email: profile.email,
       role: profile.role as AppRole,
@@ -80,6 +111,13 @@ export async function authenticate(
       campus: profile.campus,
     };
 
+    if (authCache.size >= AUTH_CACHE_MAX_ENTRIES) {
+      const oldestKey = authCache.keys().next().value;
+      if (oldestKey) authCache.delete(oldestKey);
+    }
+    authCache.set(cacheKey, { user: verifiedUser, expiresAt: now + AUTH_CACHE_TTL_MS });
+
+    req.user = verifiedUser;
     next();
   } catch (err) {
     next(err);

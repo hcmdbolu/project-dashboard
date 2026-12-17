@@ -1,5 +1,5 @@
-// Sortable Master Portfolio table with inline completion/RAG editing and ownership badges
-import React, { useMemo, useState } from 'react';
+// Sortable, paginated Master Portfolio table with inline completion/RAG editing and ownership badges
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -21,6 +21,7 @@ import {
   ProcurementBadge,
   ScheduleBadge,
 } from '../ui/Badges';
+import { TablePagination } from '../ui/TablePagination';
 import { InlinePercentEditor } from './InlinePercentEditor';
 import { InlineRagSelect } from './InlineRagSelect';
 
@@ -33,7 +34,23 @@ type SortField =
   | 'approved_budget'
   | 'target_end_date';
 
-// Table props including RBAC row-permission checkers and inline/drawer/modal handlers
+// Hoisted header sort button so React never unmounts/remounts headers across renders
+const SortButton: React.FC<{
+  field: SortField;
+  label: string;
+  onToggle: (field: SortField) => void;
+}> = ({ field, label, onToggle }) => (
+  <button
+    type="button"
+    onClick={() => onToggle(field)}
+    className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-900"
+  >
+    {label}
+    <ArrowUpDown className="h-3 w-3" />
+  </button>
+);
+
+// Table props including RBAC row-permission checkers, pagination size, and inline/drawer/modal handlers
 interface PortfolioTableProps {
   projects: Project[];
   canEditRow: (project: Project) => boolean;
@@ -41,6 +58,7 @@ interface PortfolioTableProps {
   getDepartmentName: (deptId: string | null | undefined) => string;
   currentUserId?: string;
   currentUserDepartmentId?: string | null;
+  defaultPageSize?: number;
   onInlineUpdate: (
     id: string,
     patch: Partial<Pick<Project, 'percent_complete' | 'rag_status' | 'schedule_status'>>
@@ -57,17 +75,21 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
   getDepartmentName,
   currentUserId,
   currentUserDepartmentId,
+  defaultPageSize = 25,
   onInlineUpdate,
   onOpenDrawer,
   onEditProject,
   onDeleteProject,
 }) => {
-  // Track active sort column and ascending/descending direction
+  // Track active sort column, direction, and pagination state
   const [sortField, setSortField] = useState<SortField>('priority_score');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
 
   // Reverse direction on repeat click, or default ascending for text/date columns
   const toggleSort = (field: SortField) => {
+    setPage(1);
     if (sortField === field) {
       setSortAsc((prev) => !prev);
     } else {
@@ -93,16 +115,15 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
     });
   }, [projects, sortAsc, sortField]);
 
-  const SortButton: React.FC<{ field: SortField; label: string }> = ({ field, label }) => (
-    <button
-      type="button"
-      onClick={() => toggleSort(field)}
-      className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-900"
-    >
-      {label}
-      <ArrowUpDown className="h-3 w-3" />
-    </button>
-  );
+  const totalPages = Math.max(1, Math.ceil(sortedProjects.length / pageSize));
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedProjects = useMemo(() => {
+    const start = (Math.min(page, totalPages) - 1) * pageSize;
+    return sortedProjects.slice(start, start + pageSize);
+  }, [page, pageSize, sortedProjects, totalPages]);
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs">
@@ -111,7 +132,7 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
           <thead className="bg-slate-50/70 text-[11px]">
             <tr>
               <th className="whitespace-nowrap px-4 py-3.5">
-                <SortButton field="project_code" label="Project" />
+                <SortButton field="project_code" label="Project" onToggle={toggleSort} />
               </th>
               <th className="whitespace-nowrap px-4 py-3.5 font-semibold uppercase tracking-wide text-slate-500">
                 Dept, Campus &amp; Category
@@ -120,19 +141,27 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
                 Ownership
               </th>
               <th className="whitespace-nowrap px-4 py-3.5">
-                <SortButton field="percent_complete" label="% Complete" />
+                <SortButton field="percent_complete" label="% Complete" onToggle={toggleSort} />
               </th>
               <th className="whitespace-nowrap px-4 py-3.5 font-semibold uppercase tracking-wide text-slate-500">
                 Status &amp; Schedule
               </th>
               <th className="whitespace-nowrap px-4 py-3.5 text-right">
-                <SortButton field="priority_score" label="Priority" />
+                <SortButton field="priority_score" label="Priority" onToggle={toggleSort} />
               </th>
               <th className="whitespace-nowrap px-4 py-3.5 text-right">
-                <SortButton field="approved_budget" label="Budget &amp; Procurement" />
+                <SortButton
+                  field="approved_budget"
+                  label="Budget & Procurement"
+                  onToggle={toggleSort}
+                />
               </th>
               <th className="whitespace-nowrap px-4 py-3.5">
-                <SortButton field="target_end_date" label="Target / Milestone" />
+                <SortButton
+                  field="target_end_date"
+                  label="Target / Milestone"
+                  onToggle={toggleSort}
+                />
               </th>
               <th className="whitespace-nowrap px-4 py-3.5 text-right font-semibold uppercase tracking-wide text-slate-500">
                 Actions
@@ -141,14 +170,14 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
           </thead>
 
           <tbody className="divide-y divide-slate-100">
-            {sortedProjects.length === 0 ? (
+            {paginatedProjects.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-400">
                   No projects match the current filters.
                 </td>
               </tr>
             ) : (
-              sortedProjects.map((project) => {
+              paginatedProjects.map((project) => {
                 // Evaluate row-level write/delete access and viewer ownership flags
                 const editable = canEditRow(project);
                 const deletable = canDeleteRow(project);
@@ -370,6 +399,14 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
           </tbody>
         </table>
       </div>
+      <TablePagination
+        totalItems={sortedProjects.length}
+        currentPage={page}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="projects"
+      />
     </div>
   );
 };

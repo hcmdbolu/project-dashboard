@@ -4,11 +4,11 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { Session } from '@supabase/supabase-js';
-import { DEMO_USERS } from '../data/demoData';
 import { isProjectAssignedToOwner } from '../lib/formatters';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AppRole, Profile, Project } from '../types/portfolio';
@@ -45,23 +45,38 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-// Pre-indexed sample user per RBAC role used when running without Supabase env credentials
-const DEMO_PROFILE_BY_ROLE: Record<AppRole, Profile> = {
-  'Super Admin': DEMO_USERS.find((u) => u.role === 'Super Admin')!,
-  Executive: DEMO_USERS.find((u) => u.role === 'Executive')!,
-  'Department Admin': DEMO_USERS.find((u) => u.role === 'Department Admin')!,
-  'Project Manager': DEMO_USERS.find((u) => u.role === 'Project Manager')!,
-  'Project Owner': DEMO_USERS.find((u) => u.role === 'Project Owner')!,
-};
+// Per-tab session cache eliminating the sequential getSession -> profiles waterfall on page reloads
+const PROFILE_CACHE_KEY = 'gsl_auth_profile_v1';
+
+function readCachedProfile(userId: string): Profile | null {
+  try {
+    const raw = window.sessionStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Profile;
+    return parsed && parsed.id === userId && parsed.role ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(profile: Profile | null): void {
+  try {
+    if (!profile) {
+      window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+    } else {
+      window.sessionStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
 
 // Context provider synchronizing Supabase auth state or local demo personas
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
-  // Default to Super Admin persona when Supabase is unconfigured so demo visitors can explore full controls
-  const [profile, setProfile] = useState<Profile | null>(
-    isSupabaseConfigured ? null : DEMO_PROFILE_BY_ROLE['Super Admin']
-  );
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [demoUsers, setDemoUsers] = useState<Profile[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   // Track the signed-in user ID so token refreshes / tab refocus never trigger a full-screen reload
   const currentUserIdRef = useRef<string | null>(null);
   // Mirror latest profile so a transient network failure never downgrades an already-loaded role
@@ -69,6 +84,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+
+  // Lazy-load demoData.ts ONLY when running in offline Demo Mode (keeps 35 KB out of live production bundle)
+  useEffect(() => {
+    if (isSupabaseConfigured) return;
+    let active = true;
+    void import('../data/demoData').then((mod) => {
+      if (!active) return;
+      setDemoUsers(mod.DEMO_USERS);
+      const superAdmin = mod.DEMO_USERS.find((u) => u.role === 'Super Admin') ?? mod.DEMO_USERS[0] ?? null;
+      setProfile(superAdmin);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Query public.profiles for the signed-in auth.users UUID (one retry); keep prior role on transient failures
   const loadProfile = useCallback(async (userId: string, fallbackEmail = '') => {
@@ -99,23 +130,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (!error && data) {
-      setProfile(data as Profile);
+      const verified = data as Profile;
+      writeCachedProfile(verified);
+      setProfile(verified);
     } else {
-      setProfile({
+      const fallback: Profile = {
         id: userId,
         email: fallbackEmail,
         full_name: fallbackEmail.split('@')[0] || 'GSL User',
         role: 'Executive',
         department_id: null,
         campus: 'All Campuses',
-      });
+      };
+      setProfile(fallback);
     }
   }, []);
 
   // Hydrate initial Supabase session on mount and subscribe to login/logout/token-refresh events
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
-      setLoading(false);
       return;
     }
 
@@ -124,8 +157,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
       if (data.session?.user) {
-        currentUserIdRef.current = data.session.user.id;
-        await loadProfile(data.session.user.id, data.session.user.email ?? '');
+        const uid = data.session.user.id;
+        currentUserIdRef.current = uid;
+        const cached = readCachedProfile(uid);
+        if (cached) {
+          // Instant hydration: unblock shell & portfolio queries immediately while revalidating profile in parallel
+          setProfile(cached);
+          setSession(data.session);
+          setLoading(false);
+          void loadProfile(uid, data.session.user.email ?? '');
+          return;
+        }
+        await loadProfile(uid, data.session.user.email ?? '');
+      } else {
+        writeCachedProfile(null);
       }
       if (!mounted) return;
       setSession(data.session);
@@ -137,9 +182,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } = supabase.auth.onAuthStateChange((_event, newSession) => {
       const nextUserId = newSession?.user?.id ?? null;
 
-      // Signed out: clear identity immediately
+      // Signed out: clear identity & cache immediately
       if (!nextUserId) {
         currentUserIdRef.current = null;
+        writeCachedProfile(null);
         setProfile(null);
         setSession(null);
         setLoading(false);
@@ -154,6 +200,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // Different user signed in: load their profile (deferred to avoid supabase-js auth callback deadlocks)
       currentUserIdRef.current = nextUserId;
+      const cached = readCachedProfile(nextUserId);
+      if (cached) {
+        setProfile(cached);
+        setSession(newSession);
+        setLoading(false);
+        window.setTimeout(() => {
+          void loadProfile(nextUserId, newSession?.user?.email ?? '');
+        }, 0);
+        return;
+      }
+
       setLoading(true);
       window.setTimeout(async () => {
         await loadProfile(nextUserId, newSession?.user?.email ?? '');
@@ -171,14 +228,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [loadProfile]);
 
   // Authenticate via Supabase email/password, or switch directly to Super Admin in demo mode
-  const signIn = useCallback(async (email: string, password: string) => {
-    if (!supabase) {
-      setProfile(DEMO_PROFILE_BY_ROLE['Super Admin']);
-      return {};
-    }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return error ? { error: error.message } : {};
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      if (!supabase) {
+        const superAdmin = demoUsers.find((u) => u.role === 'Super Admin') ?? demoUsers[0] ?? null;
+        if (superAdmin) setProfile(superAdmin);
+        return {};
+      }
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      return error ? { error: error.message } : {};
+    },
+    [demoUsers]
+  );
 
   // Self-register a new account via Supabase Auth with full_name user metadata
   const signUp = useCallback(async (email: string, password: string, fullName: string) => {
@@ -197,28 +258,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Terminate Supabase session (or reset demo user to read-only Executive)
   const signOut = useCallback(async () => {
+    writeCachedProfile(null);
     if (!supabase) {
-      setProfile(DEMO_PROFILE_BY_ROLE.Executive);
+      const exec = demoUsers.find((u) => u.role === 'Executive') ?? demoUsers[0] ?? null;
+      if (exec) setProfile(exec);
       return;
     }
     await supabase.auth.signOut();
     currentUserIdRef.current = null;
     setSession(null);
     setProfile(null);
-  }, []);
+  }, [demoUsers]);
 
   // Switch active persona by user profile ID while in offline Demo Mode
-  const setDemoUserById = useCallback((profileId: string) => {
-    if (isSupabaseConfigured) return;
-    const found = DEMO_USERS.find((u) => u.id === profileId);
-    if (found) setProfile(found);
-  }, []);
+  const setDemoUserById = useCallback(
+    (profileId: string) => {
+      if (isSupabaseConfigured) return;
+      const found = demoUsers.find((u) => u.id === profileId);
+      if (found) setProfile(found);
+    },
+    [demoUsers]
+  );
 
   // Switch active persona by RBAC role while in offline Demo Mode
-  const setDemoRole = useCallback((nextRole: AppRole) => {
-    if (isSupabaseConfigured) return;
-    setProfile(DEMO_PROFILE_BY_ROLE[nextRole]);
-  }, []);
+  const setDemoRole = useCallback(
+    (nextRole: AppRole) => {
+      if (isSupabaseConfigured) return;
+      const found = demoUsers.find((u) => u.role === nextRole);
+      if (found) setProfile(found);
+    },
+    [demoUsers]
+  );
 
   // Derive normalized role and department flags for UI capability checks
   const role: AppRole = profile?.role ?? 'Executive';
@@ -273,38 +343,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [departmentId, isDepartmentAdmin, isSuperAdmin]
   );
 
-  return (
-    <AuthContext.Provider
-      value={{
-        session,
-        profile,
-        role,
-        departmentId,
-        isSuperAdmin,
-        isExecutive,
-        isDepartmentAdmin,
-        isOrgWide,
-        canCreateProject,
-        canManageOwnership,
-        canManageUsers,
-        canManageDepartments,
-        canViewBudgets,
-        canProposeBudgets,
-        canApproveBudgets,
-        canEditProject,
-        canDeleteProject,
-        loading,
-        isDemoMode: !isSupabaseConfigured,
-        signIn,
-        signUp,
-        signOut,
-        setDemoUserById,
-        setDemoRole,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session,
+      profile,
+      role,
+      departmentId,
+      isSuperAdmin,
+      isExecutive,
+      isDepartmentAdmin,
+      isOrgWide,
+      canCreateProject,
+      canManageOwnership,
+      canManageUsers,
+      canManageDepartments,
+      canViewBudgets,
+      canProposeBudgets,
+      canApproveBudgets,
+      canEditProject,
+      canDeleteProject,
+      loading,
+      isDemoMode: !isSupabaseConfigured,
+      signIn,
+      signUp,
+      signOut,
+      setDemoUserById,
+      setDemoRole,
+    }),
+    [
+      canApproveBudgets,
+      canCreateProject,
+      canDeleteProject,
+      canEditProject,
+      canManageDepartments,
+      canManageOwnership,
+      canManageUsers,
+      canProposeBudgets,
+      canViewBudgets,
+      departmentId,
+      isDepartmentAdmin,
+      isExecutive,
+      isOrgWide,
+      isSuperAdmin,
+      loading,
+      profile,
+      role,
+      session,
+      setDemoRole,
+      setDemoUserById,
+      signIn,
+      signOut,
+      signUp,
+    ]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 // Convenience consumer hook enforcing AuthProvider ancestry

@@ -1,20 +1,38 @@
-// Executive home dashboard combining scope filters, Super Admin outcome analytics, KPI drill-downs, and charts
-import React, { useMemo, useState } from 'react';
+// Executive home dashboard combining scope filters, Super Admin outcome analytics, KPI drill-downs, and lazy-loaded charts
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { ArrowRight, Building2, Filter, MapPin, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { DepartmentBudgetChart } from '../components/dashboard/DepartmentBudgetChart';
 import { DepartmentScorecardTable } from '../components/dashboard/DepartmentScorecardTable';
 import { EnterpriseHealthHero } from '../components/dashboard/EnterpriseHealthHero';
 import { KpiDrillDownModal } from '../components/dashboard/KpiDrillDownModal';
 import { KpiGrid } from '../components/dashboard/KpiGrid';
 import { LeadershipFocusPanel } from '../components/dashboard/LeadershipFocusPanel';
 import { OverdueActionsTable } from '../components/dashboard/OverdueActionsTable';
-import { ProjectsByCampusChart } from '../components/dashboard/ProjectsByCampusChart';
-import { ProjectsByCategoryChart } from '../components/dashboard/ProjectsByCategoryChart';
-import { RagDistributionChart } from '../components/dashboard/RagDistributionChart';
 import { TopRisksTable } from '../components/dashboard/TopRisksTable';
 import { UpcomingMilestonesCard } from '../components/dashboard/UpcomingMilestonesCard';
 import { PortfolioTable } from '../components/portfolio/PortfolioTable';
+
+// Lazy-load Recharts components so Enterprise Health & KPIs render immediately before 422 KB chart bundle loads
+const DepartmentBudgetChart = lazy(() =>
+  import('../components/dashboard/DepartmentBudgetChart').then((m) => ({
+    default: m.DepartmentBudgetChart,
+  }))
+);
+const ProjectsByCampusChart = lazy(() =>
+  import('../components/dashboard/ProjectsByCampusChart').then((m) => ({
+    default: m.ProjectsByCampusChart,
+  }))
+);
+const ProjectsByCategoryChart = lazy(() =>
+  import('../components/dashboard/ProjectsByCategoryChart').then((m) => ({
+    default: m.ProjectsByCategoryChart,
+  }))
+);
+const RagDistributionChart = lazy(() =>
+  import('../components/dashboard/RagDistributionChart').then((m) => ({
+    default: m.RagDistributionChart,
+  }))
+);
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
@@ -296,8 +314,42 @@ export const ExecutiveDashboardPage: React.FC = () => {
       )}
 
       {loading && projects.length === 0 ? (
-        <div className="rounded-xl border border-slate-200/80 bg-white p-12 text-center text-sm text-slate-400 shadow-xs">
-          Loading portfolio...
+        <div className="space-y-4 animate-pulse" aria-label="Loading portfolio">
+          {isSuperAdmin && (
+            <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
+              <div className="flex items-center gap-3.5 border-b border-slate-100 pb-4">
+                <div className="h-14 w-14 rounded-xl bg-slate-200/80" />
+                <div className="space-y-2">
+                  <div className="h-4 w-48 rounded bg-slate-200/80" />
+                  <div className="h-3 w-32 rounded bg-slate-100" />
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-24 rounded-lg bg-slate-100/90" />
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+              <div
+                key={i}
+                className="h-24 rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs"
+              >
+                <div className="h-3 w-24 rounded bg-slate-200/80" />
+                <div className="mt-4 h-6 w-20 rounded bg-slate-200/80" />
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-72 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs"
+              />
+            ))}
+          </div>
         </div>
       ) : (
         <>
@@ -333,23 +385,36 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <KpiGrid kpis={dashboardKpis} onSelectKpi={setSelectedKpi} />
           </section>
 
-          {/* Visual Analytics */}
-          <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <RagDistributionChart projects={filteredProjects} />
-            <ProjectsByCampusChart projects={filteredProjects} />
-            <ProjectsByCategoryChart projects={filteredProjects} />
-          </section>
-
-          {isOrgWide && (
-            <section>
-              <DepartmentBudgetChart
-                departments={activeDepartment ? [activeDepartment] : departments}
-                budgets={visibleBudgets}
-                projects={filteredProjects}
-                campusFilter={campusFilter}
-              />
+          {/* Visual Analytics (lazy-loaded charts stream in without blocking Health/KPI paint) */}
+          <Suspense
+            fallback={
+              <section className="grid grid-cols-1 gap-4 lg:grid-cols-3 animate-pulse">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="h-72 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs"
+                  />
+                ))}
+              </section>
+            }
+          >
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <RagDistributionChart projects={filteredProjects} />
+              <ProjectsByCampusChart projects={filteredProjects} />
+              <ProjectsByCategoryChart projects={filteredProjects} />
             </section>
-          )}
+
+            {isOrgWide && (
+              <section>
+                <DepartmentBudgetChart
+                  departments={activeDepartment ? [activeDepartment] : departments}
+                  budgets={visibleBudgets}
+                  projects={filteredProjects}
+                  campusFilter={campusFilter}
+                />
+              </section>
+            )}
+          </Suspense>
 
           {/* Surfaced Governance Tables */}
           <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -387,6 +452,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
               getDepartmentName={getDepartmentName}
               currentUserId={profile?.id}
               currentUserDepartmentId={profile?.department_id}
+              defaultPageSize={10}
               onInlineUpdate={updateProjectInline}
             />
           </section>

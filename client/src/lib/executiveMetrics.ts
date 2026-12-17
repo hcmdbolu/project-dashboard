@@ -502,18 +502,55 @@ export function computeDepartmentScorecard(params: {
   } = params;
   const today = getTodayIso();
 
+  // Pre-group entities by department in O(N) instead of O(D x N) repeated filters
+  const projectsByDept = new Map<string, Project[]>();
+  const projectDeptById = new Map<string, string>();
+  for (const p of projects) {
+    projectDeptById.set(p.id, p.department_id);
+    const list = projectsByDept.get(p.department_id);
+    if (list) list.push(p);
+    else projectsByDept.set(p.department_id, [p]);
+  }
+
+  const risksByDept = new Map<string, Risk[]>();
+  for (const r of risks) {
+    const deptKey = r.department_id || projectDeptById.get(r.project_id);
+    if (!deptKey) continue;
+    const list = risksByDept.get(deptKey);
+    if (list) list.push(r);
+    else risksByDept.set(deptKey, [r]);
+  }
+
+  const actionsByDept = new Map<string, LeadershipAction[]>();
+  for (const a of actions) {
+    const deptKey = a.department_id || projectDeptById.get(a.project_id);
+    if (!deptKey) continue;
+    const list = actionsByDept.get(deptKey);
+    if (list) list.push(a);
+    else actionsByDept.set(deptKey, [a]);
+  }
+
+  const budgetsByDept = new Map<string, DepartmentBudget[]>();
+  for (const b of budgets) {
+    const list = budgetsByDept.get(b.department_id);
+    if (list) list.push(b);
+    else budgetsByDept.set(b.department_id, [b]);
+  }
+
+  const kpisByDept = new Map<string, DepartmentOperationalKpi[]>();
+  for (const k of operationalKpis) {
+    const list = kpisByDept.get(k.department_id);
+    if (list) list.push(k);
+    else kpisByDept.set(k.department_id, [k]);
+  }
+
   return departments
     .map((dept) => {
-      const deptProjects = projects.filter((p) => p.department_id === dept.id);
-      const deptProjectIds = new Set(deptProjects.map((p) => p.id));
-      const deptRisks = risks.filter(
-        (r) => r.department_id === dept.id || deptProjectIds.has(r.project_id)
-      );
-      const deptActions = actions.filter(
-        (a) => a.department_id === dept.id || deptProjectIds.has(a.project_id)
-      );
-      const deptBudgets = budgets.filter((b) => b.department_id === dept.id);
-      const deptKpis = operationalKpis.filter((k) => k.department_id === dept.id);
+      const deptProjects = projectsByDept.get(dept.id) ?? [];
+      const deptRisks = risksByDept.get(dept.id) ?? [];
+      const deptActions = actionsByDept.get(dept.id) ?? [];
+      const deptBudgets = budgetsByDept.get(dept.id) ?? [];
+      const deptKpis = kpisByDept.get(dept.id) ?? [];
 
       const health = computeEnterpriseHealthScore({
         projects: deptProjects,
