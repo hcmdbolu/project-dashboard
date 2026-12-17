@@ -9,9 +9,8 @@ Follow these steps in order to deploy the **GSL Enterprise Portfolio Management 
 1. Go to [supabase.com](https://supabase.com) and click **New project**.
 2. Choose an organization, enter a project name (e.g. `gsl-enterprise-portfolio`), set a strong database password, select a region close to your users, and click **Create new project**.
 3. Wait for the database to finish provisioning, then open **SQL Editor** in the left sidebar:
-   - Click **New query**, paste the full contents of `supabase/migrations/001_initial_schema.sql`, and click **Run**.
-   - Click **New query**, paste the full contents of `supabase/migrations/002_seed_data.sql`, and click **Run** (seeds `IT`, `Maintenance`, `Transport`, `Facilities`, global categories, department budgets, and 12 sample projects `GSL-PROJECT-001` through `GSL-PROJECT-012`).
-   > **Note:** Only run `003_...` or `004_...` if you are upgrading an older existing database. For a fresh project, run **only** `001_initial_schema.sql` and `002_seed_data.sql`.
+   - Click **New query**, paste the full contents of `supabase/migrations/001_initial_schema.sql`, and click **Run** (creates the complete schema, indexes, triggers, RLS policies, and Realtime publication with zero seeded data — also safe to re-run on an existing database).
+   - *(Optional — sample data only)* Click **New query**, paste the full contents of `supabase/migrations/002_seed_data.sql`, and click **Run** to populate sample departments (`IT`, `Maintenance`, `Transport`, `Facilities`), global categories, department budgets, and 12 sample projects (`GSL-PROJECT-001` through `GSL-PROJECT-012`). Skip this file for a clean production database.
 4. Go to **Project Settings -> Data API / API Keys** and copy these three values for Steps 2 and 3:
    - **Project URL** (`https://xxxx.supabase.co`)
    - **`anon` public key**
