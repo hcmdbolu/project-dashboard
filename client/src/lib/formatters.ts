@@ -1,7 +1,10 @@
 // Currency, date, priority formula, KPI aggregation helpers, and Tailwind badge style dictionaries
+import pkg from '../../package.json';
 import {
   ActionStatus,
   BudgetStatus,
+  Campus,
+  CampusBudgetMap,
   DepartmentBudget,
   LeadershipAction,
   PortfolioKpis,
@@ -118,12 +121,95 @@ export function isProjectAssignedToDepartment(
   return Boolean(project.owner_department_ids?.includes(departmentId));
 }
 
+// Canonical display order for campus budget breakdowns (physical campuses followed by shared pool)
+export const BUDGET_CAMPUS_ORDER: readonly Campus[] = [
+  'Lekki',
+  'Anthony',
+  'Ikoyi',
+  'Anthos',
+  'All Campuses',
+] as const;
+
+// Friendly campus budget label distinguishing the shared pool from individual sites
+export function getCampusBudgetLabel(campus: Campus): string {
+  return campus === 'All Campuses' ? 'All Campuses (Shared Pool)' : campus;
+}
+
+// Create a zeroed 5-campus budget breakdown map
+export function createEmptyCampusBudgets(): CampusBudgetMap {
+  return {
+    Lekki: 0,
+    Anthony: 0,
+    Ikoyi: 0,
+    Anthos: 0,
+    'All Campuses': 0,
+  };
+}
+
+// Normalize a partial/JSONB campus budget map into clean non-negative numbers for all 5 campuses;
+// falls back to putting a legacy department total into 'All Campuses' if no campus entries exist yet
+export function normalizeCampusBudgets(
+  raw?: Partial<Record<Campus, number | string>> | null,
+  fallbackTotal = 0
+): CampusBudgetMap {
+  const result = createEmptyCampusBudgets();
+  let hasAnyKey = false;
+  if (raw && typeof raw === 'object') {
+    for (const campus of BUDGET_CAMPUS_ORDER) {
+      if (Object.prototype.hasOwnProperty.call(raw, campus)) {
+        hasAnyKey = true;
+        const parsed = Number(raw[campus] ?? 0);
+        result[campus] = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      }
+    }
+  }
+  if (!hasAnyKey && Number.isFinite(fallbackTotal) && fallbackTotal > 0) {
+    result['All Campuses'] = fallbackTotal;
+  }
+  return result;
+}
+
+// Auto-sum all 5 campus allocations into the whole-department total
+export function sumCampusBudgets(
+  map?: Partial<Record<Campus, number | string>> | null
+): number {
+  if (!map || typeof map !== 'object') return 0;
+  return BUDGET_CAMPUS_ORDER.reduce((sum, campus) => {
+    const val = Number(map[campus] ?? 0);
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
+}
+
+// Resolve either the whole-department total ('ALL') or a single campus's exact budget slice
+export function getBudgetAmountForCampus(
+  budget: DepartmentBudget,
+  kind: 'proposed' | 'approved',
+  campusFilter: Campus | 'ALL' = 'ALL'
+): number {
+  const rawTotal =
+    kind === 'approved'
+      ? Number(budget.approved_amount || 0)
+      : Number(budget.proposed_amount || 0);
+  const rawMap =
+    kind === 'approved'
+      ? budget.campus_approved_budgets
+      : budget.campus_proposed_budgets;
+  const normalized = normalizeCampusBudgets(rawMap, rawTotal);
+
+  if (campusFilter === 'ALL') {
+    const mapSum = sumCampusBudgets(normalized);
+    return mapSum > 0 ? mapSum : rawTotal;
+  }
+  return normalized[campusFilter] ?? 0;
+}
+
 // Aggregate scoped portfolio arrays into the executive KPI summary object
 export function computePortfolioKpis(
   projects: Project[],
   risks: Risk[],
   actions: LeadershipAction[],
-  budgets: DepartmentBudget[] = []
+  budgets: DepartmentBudget[] = [],
+  campusFilter: Campus | 'ALL' = 'ALL'
 ): PortfolioKpis {
   const totalProjects = projects.length;
   const completedProjects = projects.filter(
@@ -146,7 +232,7 @@ export function computePortfolioKpis(
 
   const departmentBudgetCeiling = budgets
     .filter((b) => b.status === 'Approved')
-    .reduce((acc, b) => acc + Number(b.approved_amount || 0), 0);
+    .reduce((acc, b) => acc + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
 
   const allocatedBudget = projects.reduce(
     (acc, p) => acc + Number(p.approved_budget || 0),
@@ -314,10 +400,10 @@ export const BENEFIT_REALIZATION_STATUSES = [
   'Shortfall',
 ] as const;
 
-// Static institutional governance cadence displayed in footer and board reports
+// Institutional governance metadata with version synced dynamically from client/package.json
 export const GOVERNANCE_META = {
   organization: 'Greensprings School (GSL)',
-  version: 'v3.0',
+  version: `v${pkg.version}`,
   owner: 'Portfolio Governance Office',
   reviewDate: '19 Nov 2026',
   cadence: [

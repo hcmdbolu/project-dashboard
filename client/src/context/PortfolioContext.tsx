@@ -24,13 +24,17 @@ import {
 import {
   computePortfolioKpis,
   computePriorityScore,
+  createEmptyCampusBudgets,
   isProjectAssignedToDepartment,
   isProjectAssignedToOwner,
+  normalizeCampusBudgets,
+  sumCampusBudgets,
 } from '../lib/formatters';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   AuditLog,
   BudgetStatus,
+  CampusBudgetMap,
   CategoryItem,
   Department,
   DepartmentBudget,
@@ -93,7 +97,7 @@ interface PortfolioContextValue {
   submitDepartmentBudget: (
     departmentId: string,
     fiscalPeriod: string,
-    proposedAmount: number,
+    campusProposedBudgets: CampusBudgetMap,
     status: 'Draft' | 'Pending Approval',
     reviewNotes?: string,
     budgetId?: string
@@ -101,7 +105,7 @@ interface PortfolioContextValue {
   reviewDepartmentBudget: (
     budgetId: string,
     status: Extract<BudgetStatus, 'Approved' | 'Rejected'>,
-    approvedAmount: number,
+    campusApprovedBudgets: CampusBudgetMap,
     reviewNotes: string
   ) => Promise<boolean>;
   deleteDepartmentBudget: (budgetId: string) => Promise<boolean>;
@@ -151,11 +155,22 @@ const normalizeProjectRow = (p: Project): Project => ({
   verified_savings_ngn: p.verified_savings_ngn == null ? 0 : Number(p.verified_savings_ngn),
 });
 
-const normalizeBudgetRow = (b: DepartmentBudget): DepartmentBudget => ({
-  ...b,
-  proposed_amount: Number(b.proposed_amount ?? 0),
-  approved_amount: Number(b.approved_amount ?? 0),
-});
+const normalizeBudgetRow = (b: DepartmentBudget): DepartmentBudget => {
+  const rawProposed = Number(b.proposed_amount ?? 0);
+  const rawApproved = Number(b.approved_amount ?? 0);
+  const campusProposed = normalizeCampusBudgets(b.campus_proposed_budgets, rawProposed);
+  const campusApproved =
+    b.status === 'Approved'
+      ? normalizeCampusBudgets(b.campus_approved_budgets, rawApproved)
+      : createEmptyCampusBudgets();
+  return {
+    ...b,
+    campus_proposed_budgets: campusProposed,
+    campus_approved_budgets: campusApproved,
+    proposed_amount: sumCampusBudgets(campusProposed),
+    approved_amount: b.status === 'Approved' ? sumCampusBudgets(campusApproved) : 0,
+  };
+};
 
 const normalizeOperationalKpiRow = (k: DepartmentOperationalKpi): DepartmentOperationalKpi => ({
   ...k,
@@ -934,12 +949,12 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [isSuperAdmin, pushToast, rawProjects, session?.access_token]
   );
 
-  // Create or update a department fiscal budget ceiling (updates existing row in place when budgetId or matching period exists)
+  // Create or update a whole department fiscal budget with auto-summed campus allocations (in-place update when editing)
   const submitDepartmentBudget = useCallback(
     async (
       targetDeptId: string,
       fiscalPeriod: string,
-      proposedAmount: number,
+      campusProposedBudgets: CampusBudgetMap,
       status: 'Draft' | 'Pending Approval',
       reviewNotes = '',
       budgetId?: string
@@ -948,6 +963,10 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         pushToast({ type: 'error', title: 'Permission denied' });
         return false;
       }
+
+      // Normalize campus map & auto-sum the whole-department proposed total
+      const cleanCampusProposed = normalizeCampusBudgets(campusProposedBudgets, 0);
+      const proposedAmount = sumCampusBudgets(cleanCampusProposed);
 
       // Normalize whitespace so "FY 2026" and "FY  2026" never diverge into duplicate records
       const normalizedPeriod = fiscalPeriod.trim().replace(/\s+/g, ' ');
@@ -992,6 +1011,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                     department_id: effectiveDeptId,
                     fiscal_period: normalizedPeriod,
                     proposed_amount: proposedAmount,
+                    campus_proposed_budgets: cleanCampusProposed,
                     status,
                     review_notes: reviewNotes,
                     submitted_by: profile?.id ?? null,
@@ -1006,6 +1026,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               fiscal_period: normalizedPeriod,
               proposed_amount: proposedAmount,
               approved_amount: 0,
+              campus_proposed_budgets: cleanCampusProposed,
+              campus_approved_budgets: createEmptyCampusBudgets(),
               status,
               submitted_by: profile?.id ?? null,
               approved_by: null,
@@ -1033,6 +1055,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             department_id: effectiveDeptId,
             fiscal_period: normalizedPeriod,
             proposed_amount: proposedAmount,
+            campus_proposed_budgets: cleanCampusProposed,
             status,
             submitted_by: profile?.id ?? null,
             review_notes: reviewNotes,
@@ -1063,6 +1086,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             department_id: effectiveDeptId,
             fiscal_period: normalizedPeriod,
             proposed_amount: proposedAmount,
+            campus_proposed_budgets: cleanCampusProposed,
             status,
             submitted_by: profile?.id ?? null,
             review_notes: reviewNotes,
@@ -1115,18 +1139,25 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [isSuperAdmin, pushToast]
   );
 
-  // Approve or reject submitted department budget requests (Super Admin only)
+  // Approve or reject a whole department budget including all campus ceilings atomically (Super Admin only)
   const reviewDepartmentBudget = useCallback(
     async (
       budgetId: string,
       status: Extract<BudgetStatus, 'Approved' | 'Rejected'>,
-      approvedAmount: number,
+      campusApprovedBudgets: CampusBudgetMap,
       reviewNotes: string
     ): Promise<boolean> => {
       if (!canApproveBudgets) {
         pushToast({ type: 'error', title: 'Super Admin approval required' });
         return false;
       }
+      const cleanApprovedMap =
+        status === 'Approved'
+          ? normalizeCampusBudgets(campusApprovedBudgets, 0)
+          : createEmptyCampusBudgets();
+      const approvedAmount =
+        status === 'Approved' ? sumCampusBudgets(cleanApprovedMap) : 0;
+
       if (!isSupabaseConfigured || !supabase) {
         setBudgets((curr) =>
           curr.map((b) =>
@@ -1134,7 +1165,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ? {
                   ...b,
                   status,
-                  approved_amount: status === 'Approved' ? approvedAmount : 0,
+                  approved_amount: approvedAmount,
+                  campus_approved_budgets: cleanApprovedMap,
                   approved_by: profile?.id ?? null,
                   review_notes: reviewNotes,
                 }
@@ -1149,7 +1181,8 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         .from('department_budgets')
         .update({
           status,
-          approved_amount: status === 'Approved' ? approvedAmount : 0,
+          approved_amount: approvedAmount,
+          campus_approved_budgets: cleanApprovedMap,
           approved_by: profile?.id ?? null,
           review_notes: reviewNotes,
         })

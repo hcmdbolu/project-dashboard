@@ -2,6 +2,7 @@
 import {
   BlockerBreakdownItem,
   BlockerCategory,
+  Campus,
   Department,
   DepartmentBudget,
   DepartmentOperationalKpi,
@@ -17,6 +18,7 @@ import {
 // Shared constants and ownership/schedule helpers
 import {
   BLOCKER_CATEGORIES,
+  getBudgetAmountForCampus,
   getTodayIso,
   hasUnconfirmedOwnership,
   isProjectBehindSchedule,
@@ -130,6 +132,7 @@ export function computeEnterpriseHealthScore(params: {
   operationalKpis: DepartmentOperationalKpi[];
   snapshots?: HealthScoreSnapshot[];
   departmentId?: string | null;
+  campusFilter?: Campus | 'ALL';
 }): EnterpriseHealthScore {
   const {
     projects,
@@ -139,6 +142,7 @@ export function computeEnterpriseHealthScore(params: {
     operationalKpis,
     snapshots = [],
     departmentId = null,
+    campusFilter = 'ALL',
   } = params;
   const today = getTodayIso();
 
@@ -226,7 +230,7 @@ export function computeEnterpriseHealthScore(params: {
   // 3. Budget Performance (20% weight): Ceiling Compliance (40%) + Burn Alignment (40%) + Savings (20%)
   const approvedCeiling = budgets
     .filter((b) => b.status === 'Approved')
-    .reduce((s, b) => s + Number(b.approved_amount || 0), 0);
+    .reduce((s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
   const totalAllocated = projects.reduce((s, p) => s + Number(p.approved_budget || 0), 0);
   const totalSpend = projects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
   const avgPct =
@@ -377,6 +381,7 @@ export function computeDepartmentScorecard(params: {
   budgets: DepartmentBudget[];
   operationalKpis: DepartmentOperationalKpi[];
   snapshots?: HealthScoreSnapshot[];
+  campusFilter?: Campus | 'ALL';
 }): DepartmentScorecardRow[] {
   const {
     departments,
@@ -386,6 +391,7 @@ export function computeDepartmentScorecard(params: {
     budgets,
     operationalKpis,
     snapshots = [],
+    campusFilter = 'ALL',
   } = params;
   const today = getTodayIso();
 
@@ -410,6 +416,7 @@ export function computeDepartmentScorecard(params: {
         operationalKpis: deptKpis,
         snapshots,
         departmentId: dept.id,
+        campusFilter,
       });
 
       const criticalRisks = deptRisks.filter(

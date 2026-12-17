@@ -6,6 +6,8 @@ import {
   CAMPUSES,
   computePriorityScore,
   formatCurrency,
+  getBudgetAmountForCampus,
+  getCampusBudgetLabel,
   getRagLabel,
   getTodayIso,
   PROCUREMENT_STATUSES,
@@ -217,29 +219,63 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     );
   }, [categories, form.department_id]);
 
-  // Check Department Budget Ceiling overrun
+  // Check both Campus Budget Ceiling (e.g. Lekki IT) and Whole Department Budget Ceiling overruns
   const budgetWarning = useMemo(() => {
-    const approvedDeptCeiling = budgets
-      .filter(
-        (b) => b.department_id === form.department_id && b.status === 'Approved'
-      )
-      .reduce((s, b) => s + Number(b.approved_amount || 0), 0);
+    const approvedDeptBudgets = budgets.filter(
+      (b) => b.department_id === form.department_id && b.status === 'Approved'
+    );
+    const approvedDeptCeiling = approvedDeptBudgets.reduce(
+      (s, b) => s + getBudgetAmountForCampus(b, 'approved', 'ALL'),
+      0
+    );
+    const approvedCampusCeiling = approvedDeptBudgets.reduce(
+      (s, b) => s + getBudgetAmountForCampus(b, 'approved', form.campus),
+      0
+    );
 
-    if (approvedDeptCeiling <= 0) return null;
+    const warnings: string[] = [];
 
-    const otherProjectsTotal = allProjects
-      .filter(
-        (p) =>
-          p.department_id === form.department_id && p.id !== initialProject?.id
-      )
-      .reduce((s, p) => s + Number(p.approved_budget || 0), 0);
-
-    const projectedTotal = otherProjectsTotal + Number(form.approved_budget || 0);
-    if (projectedTotal > approvedDeptCeiling) {
-      return `Projected department allocations (${formatCurrency(projectedTotal)}) exceed the approved department ceiling (${formatCurrency(approvedDeptCeiling)}) by ${formatCurrency(projectedTotal - approvedDeptCeiling)}.`;
+    if (approvedCampusCeiling > 0) {
+      const otherCampusProjects = allProjects
+        .filter(
+          (p) =>
+            p.department_id === form.department_id &&
+            p.campus === form.campus &&
+            p.id !== initialProject?.id
+        )
+        .reduce((s, p) => s + Number(p.approved_budget || 0), 0);
+      const projectedCampusTotal = otherCampusProjects + Number(form.approved_budget || 0);
+      if (projectedCampusTotal > approvedCampusCeiling) {
+        warnings.push(
+          `${getCampusBudgetLabel(form.campus)} allocations (${formatCurrency(projectedCampusTotal)}) exceed its approved campus budget (${formatCurrency(approvedCampusCeiling)}) by ${formatCurrency(projectedCampusTotal - approvedCampusCeiling)}.`
+        );
+      }
     }
-    return null;
-  }, [allProjects, budgets, form.approved_budget, form.department_id, initialProject?.id]);
+
+    if (approvedDeptCeiling > 0) {
+      const otherDeptProjects = allProjects
+        .filter(
+          (p) =>
+            p.department_id === form.department_id && p.id !== initialProject?.id
+        )
+        .reduce((s, p) => s + Number(p.approved_budget || 0), 0);
+      const projectedDeptTotal = otherDeptProjects + Number(form.approved_budget || 0);
+      if (projectedDeptTotal > approvedDeptCeiling) {
+        warnings.push(
+          `Whole-department allocations (${formatCurrency(projectedDeptTotal)}) exceed the approved department ceiling (${formatCurrency(approvedDeptCeiling)}) by ${formatCurrency(projectedDeptTotal - approvedDeptCeiling)}.`
+        );
+      }
+    }
+
+    return warnings.length > 0 ? warnings.join(' ') : null;
+  }, [
+    allProjects,
+    budgets,
+    form.approved_budget,
+    form.campus,
+    form.department_id,
+    initialProject?.id,
+  ]);
 
   if (!open) return null;
 

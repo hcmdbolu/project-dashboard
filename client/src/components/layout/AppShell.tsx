@@ -1,5 +1,5 @@
-// Application layout shell with responsive architectural RBAC sidebar, slim top header, and Demo Mode switcher
-import React, { useState } from 'react';
+// Application layout shell with collapsible forest-green RBAC sidebar, slim sticky header, and Demo Mode switcher
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   PiggyBank,
   RefreshCw,
   Users,
@@ -34,6 +36,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/admin/departments': 'Departments',
 };
 
+const SIDEBAR_COLLAPSE_KEY = 'gsl-sidebar-collapsed';
+
 // Main authenticated page frame wrapping nested React Router outlet views
 export const AppShell: React.FC = () => {
   const {
@@ -55,16 +59,31 @@ export const AppShell: React.FC = () => {
     activeDepartment,
     getDepartmentName,
   } = usePortfolio();
-  // Mobile drawer open/close toggle
+
+  // Mobile drawer toggle & persisted desktop collapse state
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const location = useLocation();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, String(collapsed));
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
+  }, [collapsed]);
 
   // Resolve header page title, falling back to detail title for dynamic /projects/:id URLs
   const currentTitle =
     PAGE_TITLES[location.pathname] ??
     (location.pathname.startsWith('/projects/') ? 'Project Charter' : 'Portfolio');
 
-  // Human-readable scope indicator for the slim header chip
   const userDeptName = departmentId ? getDepartmentName(departmentId) : 'All Departments';
   const activeScopeName = activeDepartment ? activeDepartment.name : 'All Departments';
 
@@ -90,45 +109,91 @@ export const AppShell: React.FC = () => {
       : []),
   ];
 
-  // Shared architectural light sidebar reused between desktop sticky column and mobile slide-over drawer
-  const SidebarContent = (
-    <div className="flex h-full flex-col border-r border-slate-200/80 bg-white">
-      <div className="flex h-14 items-center gap-2.5 border-b border-slate-100 px-4">
-        <GslLogo className="h-8 w-8 shrink-0" />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
-            Greensprings
-          </p>
-          <p className="truncate text-[11px] text-slate-500">Portfolio</p>
+  // Forest-green sidebar content supporting both expanded (desktop/mobile) and compact icon-only mode
+  const renderSidebar = (isCompact: boolean) => (
+    <div className="flex h-full flex-col border-r border-gsl-700/60 bg-gradient-to-b from-gsl-800 via-gsl-800 to-gsl-900 text-white">
+      {/* Brand Header + Collapse Control */}
+      <div
+        className={`flex h-14 items-center border-b border-white/10 ${
+          isCompact ? 'justify-center px-2' : 'justify-between px-4'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 p-1 ring-1 ring-white/15">
+            <GslLogo className="h-6 w-6" />
+          </div>
+          {!isCompact && (
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold tracking-tight text-white">
+                Greensprings
+              </p>
+              <p className="truncate text-[11px] text-emerald-200/75">Portfolio</p>
+            </div>
+          )}
         </div>
+
+        {/* Desktop collapse button (hidden inside mobile drawer) */}
+        {!isCompact && (
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            className="hidden rounded-lg p-1.5 text-emerald-200/75 transition hover:bg-white/10 hover:text-white lg:inline-flex"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
-      <nav className="flex-1 space-y-0.5 px-2.5 py-3">
+      {/* Expand button bar when compact */}
+      {isCompact && (
+        <div className="flex justify-center border-b border-white/10 py-2">
+          <button
+            type="button"
+            onClick={() => setCollapsed(false)}
+            className="rounded-lg p-1.5 text-emerald-200/80 transition hover:bg-white/10 hover:text-white"
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Navigation Links */}
+      <nav className={`flex-1 space-y-1 py-3 ${isCompact ? 'px-2' : 'px-2.5'}`}>
         {navItems.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
               key={item.to}
               to={item.to}
+              title={isCompact ? item.label : undefined}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
-                `group flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors ${
+                `group relative flex items-center rounded-lg text-[13px] transition-all ${
+                  isCompact ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'
+                } ${
                   isActive
-                    ? 'bg-gsl-50 font-semibold text-gsl-800 ring-1 ring-inset ring-gsl-200/70'
-                    : 'font-medium text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
+                    ? 'bg-white/15 font-semibold text-white shadow-xs ring-1 ring-inset ring-white/15'
+                    : 'font-medium text-emerald-100/80 hover:bg-white/[0.08] hover:text-white'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
+                  {isActive && !isCompact && (
+                    <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-emerald-300" />
+                  )}
                   <Icon
                     className={`h-4 w-4 shrink-0 transition-colors ${
                       isActive
-                        ? 'text-gsl-700'
-                        : 'text-slate-400 group-hover:text-slate-600'
+                        ? 'text-emerald-200'
+                        : 'text-emerald-200/70 group-hover:text-white'
                     }`}
                   />
-                  <span className="truncate">{item.label}</span>
+                  {!isCompact && <span className="truncate">{item.label}</span>}
                 </>
               )}
             </NavLink>
@@ -136,10 +201,11 @@ export const AppShell: React.FC = () => {
         })}
       </nav>
 
-      {isDemoMode && (
-        <div className="mx-2.5 mb-2.5 rounded-lg border border-slate-200/80 bg-slate-50/80 p-2.5">
+      {/* Demo Persona Switcher */}
+      {isDemoMode && !isCompact && (
+        <div className="mx-2.5 mb-2.5 rounded-xl border border-white/15 bg-black/20 p-2.5">
           <label
-            className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500"
+            className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-200/80"
             htmlFor="demo-user"
           >
             Demo Persona
@@ -148,10 +214,10 @@ export const AppShell: React.FC = () => {
             id="demo-user"
             value={profile?.id ?? ''}
             onChange={(e) => setDemoUserById(e.target.value)}
-            className="mt-1.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-800 focus:border-gsl-600 focus:outline-none"
+            className="mt-1.5 w-full rounded-lg border border-white/20 bg-gsl-900/90 px-2 py-1.5 text-xs font-medium text-white focus:border-emerald-300 focus:outline-none"
           >
             {DEMO_USERS.map((u) => (
-              <option key={u.id} value={u.id}>
+              <option key={u.id} value={u.id} className="bg-gsl-900 text-white">
                 {u.role}: {u.full_name.split(' (')[0]} (
                 {u.department_id ? getDepartmentName(u.department_id) : 'All'})
               </option>
@@ -160,15 +226,31 @@ export const AppShell: React.FC = () => {
         </div>
       )}
 
-      <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">
-        <span>GSL {GOVERNANCE_META.version}</span>
-        <span className="inline-flex items-center gap-1.5 font-medium text-slate-500">
+      {/* Footer Sync Indicator */}
+      <div
+        className={`flex items-center border-t border-white/10 py-3 text-[11px] text-emerald-200/70 ${
+          isCompact ? 'justify-center px-2' : 'justify-between px-4'
+        }`}
+      >
+        {!isCompact && <span>GSL {GOVERNANCE_META.version}</span>}
+        <span
+          title={
+            isDemoMode
+              ? 'Demo Mode'
+              : realtimeConnected
+              ? 'Live Sync Active'
+              : 'Syncing...'
+          }
+          className="inline-flex items-center gap-1.5 font-medium text-emerald-100/90"
+        >
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              realtimeConnected ? 'bg-emerald-500' : 'bg-amber-500'
+            className={`h-2 w-2 rounded-full ${
+              realtimeConnected
+                ? 'bg-emerald-400 ring-4 ring-emerald-400/20'
+                : 'bg-amber-400'
             }`}
           />
-          {isDemoMode ? 'Demo' : realtimeConnected ? 'Live' : 'Syncing'}
+          {!isCompact && (isDemoMode ? 'Demo' : realtimeConnected ? 'Live' : 'Syncing')}
         </span>
       </div>
     </div>
@@ -176,26 +258,32 @@ export const AppShell: React.FC = () => {
 
   return (
     <div className="flex min-h-screen bg-[#f6f7f6]">
-      <aside className="no-print sticky top-0 hidden h-screen w-56 shrink-0 lg:block">
-        {SidebarContent}
+      {/* Desktop Sticky Collapsible Forest-Green Sidebar */}
+      <aside
+        className={`no-print sticky top-0 hidden h-screen shrink-0 transition-[width] duration-200 ease-out lg:block ${
+          collapsed ? 'w-[68px]' : 'w-60'
+        }`}
+      >
+        {renderSidebar(collapsed)}
       </aside>
 
+      {/* Mobile Slide-Over Forest-Green Drawer */}
       {sidebarOpen && (
         <div className="no-print fixed inset-0 z-40 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px]"
             onClick={() => setSidebarOpen(false)}
           />
-          <div className="relative z-50 h-full w-60 max-w-xs">
+          <div className="relative z-50 h-full w-64 max-w-xs">
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="absolute right-2.5 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="absolute right-2.5 top-3 z-10 rounded-lg p-1.5 text-emerald-100/80 hover:bg-white/10 hover:text-white"
               aria-label="Close navigation"
             >
               <X className="h-4 w-4" />
             </button>
-            {SidebarContent}
+            {renderSidebar(false)}
           </div>
         </div>
       )}

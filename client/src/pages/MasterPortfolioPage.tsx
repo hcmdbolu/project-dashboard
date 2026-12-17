@@ -1,5 +1,5 @@
 // Master Project Portfolio tracker supporting multi-criteria filtering, inline updates, drawer preview, Excel import, and CSV export
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { ExcelImportModal } from '../components/portfolio/ExcelImportModal';
 import { PortfolioTable } from '../components/portfolio/PortfolioTable';
@@ -79,7 +79,34 @@ export const MasterPortfolioPage: React.FC = () => {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [projects]);
 
-  // Apply campus, category, RAG status, owner, and free-text filters across visible projects
+  // Scope category filter options to global + active department categories
+  const scopedCategories = useMemo(() => {
+    if (selectedDepartmentId === 'ALL') return categories;
+    return categories.filter(
+      (c) => c.department_id === null || c.department_id === selectedDepartmentId
+    );
+  }, [categories, selectedDepartmentId]);
+
+  // Reset stale category or owner filter if switching departments invalidates the prior choice
+  useEffect(() => {
+    if (
+      categoryFilter !== 'ALL' &&
+      !scopedCategories.some((c) => c.id === categoryFilter)
+    ) {
+      setCategoryFilter('ALL');
+    }
+  }, [categoryFilter, scopedCategories]);
+
+  useEffect(() => {
+    if (
+      ownerFilter !== 'ALL' &&
+      !ownerOptions.some((o) => o.id === ownerFilter)
+    ) {
+      setOwnerFilter('ALL');
+    }
+  }, [ownerFilter, ownerOptions]);
+
+  // Apply campus, category, RAG status, owner, and null-safe free-text filters across visible projects
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return projects.filter((p) => {
@@ -96,14 +123,14 @@ export const MasterPortfolioPage: React.FC = () => {
       }
       if (!query) return true;
       return (
-        p.project_code.toLowerCase().includes(query) ||
-        p.name.toLowerCase().includes(query) ||
-        p.problem_solved.toLowerCase().includes(query) ||
-        p.expected_benefit.toLowerCase().includes(query) ||
+        (p.project_code || '').toLowerCase().includes(query) ||
+        (p.name || '').toLowerCase().includes(query) ||
+        (p.problem_solved || '').toLowerCase().includes(query) ||
+        (p.expected_benefit || '').toLowerCase().includes(query) ||
         (p.project_manager_name || '').toLowerCase().includes(query) ||
         (p.owner_name || '').toLowerCase().includes(query) ||
-        (p.owner_names || []).some((n) => n.toLowerCase().includes(query)) ||
-        (p.owner_department_names || []).some((d) => d.toLowerCase().includes(query)) ||
+        (p.owner_names || []).some((n) => (n || '').toLowerCase().includes(query)) ||
+        (p.owner_department_names || []).some((d) => (d || '').toLowerCase().includes(query)) ||
         (p.category || '').toLowerCase().includes(query) ||
         getDepartmentName(p.department_id).toLowerCase().includes(query)
       );
@@ -239,7 +266,7 @@ export const MasterPortfolioPage: React.FC = () => {
         onRagFilterChange={setRagFilter}
         ownerFilter={ownerFilter}
         onOwnerFilterChange={setOwnerFilter}
-        categories={categories}
+        categories={scopedCategories}
         owners={ownerOptions}
         canCreate={canCreateProject}
         onAddProject={handleOpenAdd}

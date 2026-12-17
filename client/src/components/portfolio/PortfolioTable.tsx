@@ -87,7 +87,7 @@ export const PortfolioTable: React.FC<PortfolioTableProps> = ({
       if (typeof av === 'number' && typeof bv === 'number') {
         cmp = av - bv;
       } else {
-        cmp = String(av).localeCompare(String(bv));
+        cmp = String(av ?? '').localeCompare(String(bv ?? ''));
       }
       return sortAsc ? cmp : -cmp;
     });

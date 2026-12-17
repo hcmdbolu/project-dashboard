@@ -1,11 +1,13 @@
 // Executive KPI drill-down modal supporting search, campus filtering, CSV export, and print PDF
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Printer, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
-  CAMPUSES,
+  BUDGET_CAMPUS_ORDER,
   formatCurrency,
   formatDate,
+  getBudgetAmountForCampus,
+  getCampusBudgetLabel,
   getRagLabel,
   isProjectBehindSchedule,
 } from '../../lib/formatters';
@@ -38,6 +40,7 @@ interface KpiDrillDownModalProps {
   risks: Risk[];
   actions: LeadershipAction[];
   getDepartmentName: (id: string | null | undefined) => string;
+  initialCampusFilter?: Campus | 'ALL';
   onClose: () => void;
 }
 
@@ -106,11 +109,16 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   risks,
   actions,
   getDepartmentName,
+  initialCampusFilter = 'ALL',
   onClose,
 }) => {
   // Local modal search query and optional campus narrow-down filter
   const [search, setSearch] = useState('');
-  const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
+  const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>(initialCampusFilter);
+
+  useEffect(() => {
+    setCampusFilter(initialCampusFilter);
+  }, [initialCampusFilter, metric]);
 
   // Index projects by ID for joining risk and leadership action rows
   const projectMap = useMemo(() => {
@@ -150,7 +158,9 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
             return true;
         }
       })
-      .sort((a, b) => b.priority_score - a.priority_score);
+      .sort(
+        (a, b) => Number(b.priority_score || 0) - Number(a.priority_score || 0)
+      );
   }, [campusFilter, metric, projects, search]);
 
   // Filter open risks when inspecting the open_risks KPI
@@ -187,21 +197,25 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
       .sort((a, b) => a.due_date.localeCompare(b.due_date));
   }, [actions, campusFilter, metric, projectMap, search]);
 
-  // Build department-level ceiling vs. project allocation vs. actual spend summary rows
+  // Build department-level ceiling vs. project allocation vs. actual spend summary rows (respecting modal campusFilter)
   const deptBudgetRows = useMemo(() => {
     return departments
       .map((dept) => {
         const deptBudgets = budgets.filter((b) => b.department_id === dept.id);
         const approvedBudgets = deptBudgets.filter((b) => b.status === 'Approved');
         const budget = approvedBudgets[0] ?? deptBudgets[0];
-        const deptProjects = projects.filter((p) => p.department_id === dept.id);
+        const deptProjects = projects.filter(
+          (p) =>
+            p.department_id === dept.id &&
+            (campusFilter === 'ALL' || p.campus === campusFilter)
+        );
         const allocated = deptProjects.reduce(
           (s, p) => s + Number(p.approved_budget || 0),
           0
         );
         const spent = deptProjects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
         const ceiling = approvedBudgets.reduce(
-          (s, b) => s + Number(b.approved_amount || 0),
+          (s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter),
           0
         );
         return {
@@ -214,23 +228,30 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
         };
       })
       .filter((r) => r.budget || r.allocated > 0);
-  }, [budgets, departments, projects]);
+  }, [budgets, campusFilter, departments, projects]);
 
-  // Summarize approved budget, spent amount, and remaining balance per campus
+  // Summarize approved campus ceiling, allocated project budget, spend, and reserve per campus
   const campusBudgetBreakdown = useMemo(() => {
-    return CAMPUSES.map((campus) => {
+    const approvedBudgets = budgets.filter((b) => b.status === 'Approved');
+    return BUDGET_CAMPUS_ORDER.map((campus) => {
       const list = projects.filter((p) => p.campus === campus);
+      const ceiling = approvedBudgets.reduce(
+        (s, b) => s + getBudgetAmountForCampus(b, 'approved', campus),
+        0
+      );
       const approved = list.reduce((s, p) => s + Number(p.approved_budget || 0), 0);
       const spent = list.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
       return {
         campus,
         count: list.length,
+        ceiling,
         approved,
         spent,
         remaining: approved - spent,
+        unallocated: ceiling - approved,
       };
     });
-  }, [projects]);
+  }, [budgets, projects]);
 
   // Do not render dialog backdrop until a KPI metric is selected
   if (!metric) return null;
@@ -403,15 +424,29 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
           <select
             value={campusFilter}
             onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+            aria-label="Filter report by campus"
             className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
           >
-            <option value="ALL">All Campuses (Filter)</option>
-            {CAMPUSES.map((c) => (
+            <option value="ALL">All Campuses</option>
+            {BUDGET_CAMPUS_ORDER.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {getCampusBudgetLabel(c)}
               </option>
             ))}
           </select>
+          {(search !== '' || campusFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setCampusFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
@@ -469,12 +504,15 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
               {campusBudgetBreakdown.map((b) => (
                 <div
                   key={b.campus}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 tabular-nums"
                 >
                   <p className="text-xs font-bold text-slate-800">
-                    {b.campus} ({b.count})
+                    {getCampusBudgetLabel(b.campus)} ({b.count})
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
+                    Ceiling: <strong className="text-gsl-800">{formatCurrency(b.ceiling, true)}</strong>
+                  </p>
+                  <p className="text-xs text-slate-600">
                     Allocated: <strong>{formatCurrency(b.approved, true)}</strong>
                   </p>
                   <p className="text-xs text-slate-600">
@@ -482,10 +520,10 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </p>
                   <p
                     className={`text-xs font-semibold ${
-                      b.remaining < 0 ? 'text-red-600' : 'text-emerald-700'
+                      b.unallocated < 0 ? 'text-red-600' : 'text-emerald-700'
                     }`}
                   >
-                    Remaining: {formatCurrency(b.remaining, true)}
+                    Reserve: {formatCurrency(b.unallocated, true)}
                   </p>
                 </div>
               ))}

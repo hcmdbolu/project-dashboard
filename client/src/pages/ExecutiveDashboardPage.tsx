@@ -1,6 +1,6 @@
 // Executive home dashboard combining scope filters, Super Admin outcome analytics, KPI drill-downs, and charts
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Building2, Filter, MapPin } from 'lucide-react';
+import { ArrowRight, Building2, Filter, MapPin, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { DepartmentBudgetChart } from '../components/dashboard/DepartmentBudgetChart';
 import { DepartmentScorecardTable } from '../components/dashboard/DepartmentScorecardTable';
@@ -23,7 +23,11 @@ import {
   computeEnterpriseHealthScore,
   computeLeadershipFocusQueue,
 } from '../lib/executiveMetrics';
-import { CAMPUSES, computePortfolioKpis } from '../lib/formatters';
+import {
+  BUDGET_CAMPUS_ORDER,
+  computePortfolioKpis,
+  getCampusBudgetLabel,
+} from '../lib/formatters';
 import { Campus, KpiMetricKey } from '../types/portfolio';
 
 export const ExecutiveDashboardPage: React.FC = () => {
@@ -59,13 +63,16 @@ export const ExecutiveDashboardPage: React.FC = () => {
 
   const isOwnerScoped = role === 'Project Owner';
 
-  // Apply campus dropdown filter across the role/department-scoped portfolio (retaining All Campuses initiatives)
+  // Apply strict campus dropdown filter across projects, risks, actions, and operational KPIs
   const filteredProjects = useMemo(() => {
     if (campusFilter === 'ALL') return projects;
-    return projects.filter(
-      (p) => p.campus === campusFilter || p.campus === 'All Campuses'
-    );
+    return projects.filter((p) => p.campus === campusFilter);
   }, [projects, campusFilter]);
+
+  const filteredOperationalKpis = useMemo(() => {
+    if (campusFilter === 'ALL') return operationalKpis;
+    return operationalKpis.filter((k) => k.campus === campusFilter);
+  }, [operationalKpis, campusFilter]);
 
   const filteredProjectIds = useMemo(
     () => new Set(filteredProjects.map((p) => p.id)),
@@ -93,9 +100,10 @@ export const ExecutiveDashboardPage: React.FC = () => {
         filteredProjects,
         filteredRisks,
         filteredActions,
-        visibleBudgets
+        visibleBudgets,
+        campusFilter
       ),
-    [filteredProjects, filteredRisks, filteredActions, visibleBudgets]
+    [filteredProjects, filteredRisks, filteredActions, visibleBudgets, campusFilter]
   );
 
   // Compute weighted 5-pillar Enterprise Health Score and period-over-period delta (Super Admin only)
@@ -106,18 +114,19 @@ export const ExecutiveDashboardPage: React.FC = () => {
         risks: filteredRisks,
         actions: filteredActions,
         budgets: visibleBudgets,
-        operationalKpis,
+        operationalKpis: filteredOperationalKpis,
         snapshots: campusFilter === 'ALL' ? healthSnapshots : [],
         departmentId: activeDepartment?.id ?? null,
+        campusFilter,
       }),
     [
       activeDepartment?.id,
       campusFilter,
       filteredActions,
+      filteredOperationalKpis,
       filteredProjects,
       filteredRisks,
       healthSnapshots,
-      operationalKpis,
       visibleBudgets,
     ]
   );
@@ -153,18 +162,19 @@ export const ExecutiveDashboardPage: React.FC = () => {
         risks: filteredRisks,
         actions: filteredActions,
         budgets: visibleBudgets,
-        operationalKpis,
+        operationalKpis: filteredOperationalKpis,
         snapshots: campusFilter === 'ALL' ? healthSnapshots : [],
+        campusFilter,
       }),
     [
       activeDepartment,
       campusFilter,
       departments,
       filteredActions,
+      filteredOperationalKpis,
       filteredProjects,
       filteredRisks,
       healthSnapshots,
-      operationalKpis,
       visibleBudgets,
     ]
   );
@@ -210,13 +220,27 @@ export const ExecutiveDashboardPage: React.FC = () => {
               className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 transition focus:border-gsl-600 focus:bg-white focus:outline-none"
             >
               <option value="ALL">All Campuses</option>
-              {CAMPUSES.map((campus) => (
+              {BUDGET_CAMPUS_ORDER.map((campus) => (
                 <option key={campus} value={campus}>
-                  {campus}
+                  {getCampusBudgetLabel(campus)}
                 </option>
               ))}
             </select>
           </div>
+
+          {((isOrgWide && selectedDepartmentId !== 'ALL') || campusFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isOrgWide) setSelectedDepartmentId('ALL');
+                setCampusFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
 
           <span className="hidden text-xs tabular-nums text-slate-400 md:inline">
             {filteredProjects.length} projects · {filteredRisks.length} risks ·{' '}
@@ -317,6 +341,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                 departments={activeDepartment ? [activeDepartment] : departments}
                 budgets={visibleBudgets}
                 projects={filteredProjects}
+                campusFilter={campusFilter}
               />
             </section>
           )}
@@ -366,10 +391,11 @@ export const ExecutiveDashboardPage: React.FC = () => {
         metric={selectedKpi}
         departments={departments}
         budgets={visibleBudgets}
-        projects={filteredProjects}
-        risks={filteredRisks}
-        actions={filteredActions}
+        projects={projects}
+        risks={risks}
+        actions={actions}
         getDepartmentName={getDepartmentName}
+        initialCampusFilter={campusFilter}
         onClose={() => setSelectedKpi(null)}
       />
     </div>

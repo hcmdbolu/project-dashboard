@@ -8,7 +8,12 @@ import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
 // Shared KPI attainment formula (handles both higher-better and lower-better SLAs)
 import { computeKpiAttainmentPct } from '../lib/executiveMetrics';
-import { CAMPUSES, getTodayIso } from '../lib/formatters';
+import {
+  BUDGET_CAMPUS_ORDER,
+  CAMPUSES,
+  getCampusBudgetLabel,
+  getTodayIso,
+} from '../lib/formatters';
 import { Campus, DepartmentOperationalKpi } from '../types/portfolio';
 
 export const OperationalKpisPage: React.FC = () => {
@@ -162,15 +167,30 @@ export const OperationalKpisPage: React.FC = () => {
           <select
             value={campusFilter}
             onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+            aria-label="Filter operational KPIs by campus"
             className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-gsl-600 focus:bg-white focus:outline-none"
           >
             <option value="ALL">All Campuses</option>
-            {CAMPUSES.map((c) => (
+            {BUDGET_CAMPUS_ORDER.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {getCampusBudgetLabel(c)}
               </option>
             ))}
           </select>
+
+          {((isOrgWide && selectedDepartmentId !== 'ALL') || campusFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isOrgWide) setSelectedDepartmentId('ALL');
+                setCampusFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
         </div>
 
         {canCreateProject && (

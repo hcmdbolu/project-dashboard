@@ -198,12 +198,16 @@ export interface Profile {
   updated_at?: string;
 }
 
+export type CampusBudgetMap = Record<Campus, number>;
+
 export interface DepartmentBudget {
   id: string;
   department_id: string;
   fiscal_period: string;
   proposed_amount: number;
   approved_amount: number;
+  campus_proposed_budgets?: Partial<Record<Campus, number>>;
+  campus_approved_budgets?: Partial<Record<Campus, number>>;
   status: BudgetStatus;
   submitted_by?: string | null;
   approved_by?: string | null;

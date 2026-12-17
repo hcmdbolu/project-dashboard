@@ -1,6 +1,6 @@
 // Centralized governance registers for managing project risks, root-cause blockers, and leadership escalation actions
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import { CheckSquare, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   ActionStatusBadge,
@@ -12,10 +12,18 @@ import {
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { BLOCKER_CATEGORIES, formatDate, getTodayIso, isPastDue } from '../lib/formatters';
+import {
+  BLOCKER_CATEGORIES,
+  BUDGET_CAMPUS_ORDER,
+  formatDate,
+  getCampusBudgetLabel,
+  getTodayIso,
+  isPastDue,
+} from '../lib/formatters';
 import {
   ActionStatus,
   BlockerCategory,
+  Campus,
   LeadershipActionInput,
   RiskInput,
   RiskSeverity,
@@ -27,14 +35,18 @@ export const RisksAndActionsPage: React.FC = () => {
     role,
     departmentId,
     isSuperAdmin,
+    isOrgWide,
     isDepartmentAdmin,
     canEditProject,
     canDeleteProject,
   } = useAuth();
   const {
+    departments,
     projects,
     risks,
     actions,
+    selectedDepartmentId,
+    setSelectedDepartmentId,
     getDepartmentName,
     createRisk,
     updateRisk,
@@ -44,8 +56,9 @@ export const RisksAndActionsPage: React.FC = () => {
     deleteAction,
   } = usePortfolio();
 
-  // Active tab switcher, status filter selects, and create-modal form states
+  // Active tab switcher, campus/status filter selects, and create-modal form states
   const [tab, setTab] = useState<'risks' | 'actions'>('risks');
+  const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
   const [riskFilter, setRiskFilter] = useState<RiskStatus | 'ALL'>('ALL');
   const [actionFilter, setActionFilter] = useState<ActionStatus | 'ALL'>('ALL');
 
@@ -92,12 +105,34 @@ export const RisksAndActionsPage: React.FC = () => {
   );
 
   const filteredRisks = useMemo(() => {
-    return risks.filter((r) => riskFilter === 'ALL' || r.status === riskFilter);
-  }, [risks, riskFilter]);
+    return risks.filter((r) => {
+      if (riskFilter !== 'ALL' && r.status !== riskFilter) return false;
+      if (campusFilter !== 'ALL') {
+        const proj = projectMap.get(r.project_id);
+        if (!proj || proj.campus !== campusFilter) return false;
+      }
+      return true;
+    });
+  }, [campusFilter, projectMap, riskFilter, risks]);
 
   const filteredActions = useMemo(() => {
-    return actions.filter((a) => actionFilter === 'ALL' || a.status === actionFilter);
-  }, [actions, actionFilter]);
+    return actions.filter((a) => {
+      if (campusFilter !== 'ALL') {
+        const proj = projectMap.get(a.project_id);
+        if (!proj || proj.campus !== campusFilter) return false;
+      }
+      if (actionFilter === 'ALL') return true;
+      if (actionFilter === 'Overdue') {
+        return a.status === 'Overdue' || (a.status !== 'Closed' && isPastDue(a.due_date));
+      }
+      return a.status === actionFilter;
+    });
+  }, [actionFilter, actions, campusFilter, projectMap]);
+
+  const hasFilters =
+    (isOrgWide && selectedDepartmentId !== 'ALL') ||
+    campusFilter !== 'ALL' ||
+    (tab === 'risks' ? riskFilter !== 'ALL' : actionFilter !== 'ALL');
 
   // Evaluate edit/delete rights against the parent project's ownership & department scope
   const canModifyRecord = (projectId: string, recordDeptId: string): boolean => {
@@ -222,10 +257,41 @@ export const RisksAndActionsPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isOrgWide && (
+            <select
+              value={selectedDepartmentId}
+              onChange={(e) => setSelectedDepartmentId(e.target.value)}
+              aria-label="Filter governance items by department"
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
+            >
+              <option value="ALL">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={campusFilter}
+            onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+            aria-label="Filter governance items by campus"
+            className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
+          >
+            <option value="ALL">All Campuses</option>
+            {BUDGET_CAMPUS_ORDER.map((c) => (
+              <option key={c} value={c}>
+                {getCampusBudgetLabel(c)}
+              </option>
+            ))}
+          </select>
+
           {tab === 'risks' ? (
             <select
               value={riskFilter}
               onChange={(e) => setRiskFilter(e.target.value as RiskStatus | 'ALL')}
+              aria-label="Filter risks by status"
               className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
             >
               <option value="ALL">All Statuses</option>
@@ -237,6 +303,7 @@ export const RisksAndActionsPage: React.FC = () => {
             <select
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value as ActionStatus | 'ALL')}
+              aria-label="Filter actions by status"
               className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-gsl-600 focus:bg-white focus:outline-none"
             >
               <option value="ALL">All Statuses</option>
@@ -245,6 +312,22 @@ export const RisksAndActionsPage: React.FC = () => {
               <option value="Overdue">Overdue</option>
               <option value="Closed">Closed</option>
             </select>
+          )}
+
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isOrgWide) setSelectedDepartmentId('ALL');
+                setCampusFilter('ALL');
+                setRiskFilter('ALL');
+                setActionFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
           )}
 
           {editableProjects.length > 0 && (

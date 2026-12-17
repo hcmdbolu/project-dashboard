@@ -7,6 +7,7 @@ import {
   Printer,
   ShieldAlert,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   ActionStatusBadge,
@@ -25,10 +26,12 @@ import {
   getHealthBandStyle,
 } from '../lib/executiveMetrics';
 import {
-  CAMPUSES,
+  BUDGET_CAMPUS_ORDER,
   computePortfolioKpis,
   formatCurrency,
   formatDate,
+  getBudgetAmountForCampus,
+  getCampusBudgetLabel,
   getRagLabel,
   getTodayIso,
   GOVERNANCE_META,
@@ -52,13 +55,16 @@ export const ReportsPage: React.FC = () => {
   } = usePortfolio();
   const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
 
-  // Apply optional campus filter across visible projects and build lookup set for child risks/actions
+  // Apply strict campus filter across visible projects and operational KPIs
   const scopedProjects = useMemo(() => {
     if (campusFilter === 'ALL') return projects;
-    return projects.filter(
-      (p) => p.campus === campusFilter || p.campus === 'All Campuses'
-    );
+    return projects.filter((p) => p.campus === campusFilter);
   }, [projects, campusFilter]);
+
+  const scopedOperationalKpis = useMemo(() => {
+    if (campusFilter === 'ALL') return operationalKpis;
+    return operationalKpis.filter((k) => k.campus === campusFilter);
+  }, [operationalKpis, campusFilter]);
 
   const scopedIds = useMemo(
     () => new Set(scopedProjects.map((p) => p.id)),
@@ -95,9 +101,10 @@ export const ReportsPage: React.FC = () => {
         scopedProjects,
         scopedRisks,
         scopedActions,
-        scopedBudgets
+        scopedBudgets,
+        campusFilter
       ),
-    [scopedProjects, scopedRisks, scopedActions, scopedBudgets]
+    [scopedProjects, scopedRisks, scopedActions, scopedBudgets, campusFilter]
   );
 
   // Compute Health Score and prioritized Leadership Focus Queue matching active department/campus filters
@@ -108,18 +115,20 @@ export const ReportsPage: React.FC = () => {
         risks: risks.filter((r) => scopedIds.has(r.project_id)),
         actions: actions.filter((a) => scopedIds.has(a.project_id)),
         budgets: scopedBudgets,
-        operationalKpis,
+        operationalKpis: scopedOperationalKpis,
         snapshots: healthSnapshots,
         departmentId: activeDepartment?.id ?? null,
+        campusFilter,
       }),
     [
       actions,
       activeDepartment?.id,
+      campusFilter,
       healthSnapshots,
-      operationalKpis,
       risks,
       scopedBudgets,
       scopedIds,
+      scopedOperationalKpis,
       scopedProjects,
     ]
   );
@@ -134,21 +143,28 @@ export const ReportsPage: React.FC = () => {
     [actions, risks, scopedIds, scopedProjects]
   );
 
-  // Summarize portfolio allocation vs. spend across each Greensprings campus and operating department
+  // Summarize approved campus ceiling, allocated project budgets, spend, and reserve per campus
   const campusFinancials = useMemo(() => {
-    return CAMPUSES.map((campus) => {
+    const approvedBudgets = scopedBudgets.filter((b) => b.status === 'Approved');
+    return BUDGET_CAMPUS_ORDER.map((campus) => {
       const items = projects.filter((p) => p.campus === campus);
+      const ceiling = approvedBudgets.reduce(
+        (a, b) => a + getBudgetAmountForCampus(b, 'approved', campus),
+        0
+      );
       const budget = items.reduce((a, b) => a + b.approved_budget, 0);
       const spend = items.reduce((a, b) => a + b.actual_spend, 0);
       return {
         campus,
         count: items.length,
+        ceiling,
         budget,
         spend,
+        reserve: ceiling - budget,
         remaining: budget - spend,
       };
     });
-  }, [projects]);
+  }, [projects, scopedBudgets]);
 
   const departmentFinancials = useMemo(() => {
     const visibleDepts = activeDepartment ? [activeDepartment] : departments;
@@ -158,7 +174,7 @@ export const ReportsPage: React.FC = () => {
       );
       const ceiling = budgets
         .filter((b) => b.department_id === dept.id && b.status === 'Approved')
-        .reduce((a, b) => a + b.approved_amount, 0);
+        .reduce((a, b) => a + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
       const allocated = deptProjects.reduce((a, p) => a + p.approved_budget, 0);
       const spend = deptProjects.reduce((a, p) => a + p.actual_spend, 0);
       return {
@@ -170,7 +186,7 @@ export const ReportsPage: React.FC = () => {
         remaining: ceiling - allocated,
       };
     });
-  }, [departments, activeDepartment, scopedProjects, budgets]);
+  }, [departments, activeDepartment, scopedProjects, budgets, campusFilter]);
 
   // Trigger browser print dialog using print-friendly CSS rules, or export a full board CSV snapshot
   const handlePrint = () => {
@@ -256,15 +272,30 @@ export const ReportsPage: React.FC = () => {
           <select
             value={campusFilter}
             onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+            aria-label="Filter report by campus"
             className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-gsl-600 focus:bg-white focus:outline-none"
           >
             <option value="ALL">All Campuses</option>
-            {CAMPUSES.map((c) => (
+            {BUDGET_CAMPUS_ORDER.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {getCampusBudgetLabel(c)}
               </option>
             ))}
           </select>
+
+          {((isOrgWide && selectedDepartmentId !== 'ALL') || campusFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isOrgWide) setSelectedDepartmentId('ALL');
+                setCampusFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -499,28 +530,32 @@ export const ReportsPage: React.FC = () => {
                 <tr>
                   <th className="px-4 py-2.5">Campus</th>
                   <th className="px-4 py-2.5">Initiatives</th>
+                  <th className="px-4 py-2.5">Approved Ceiling</th>
                   <th className="px-4 py-2.5">Allocated Budget</th>
                   <th className="px-4 py-2.5">Actual Spend</th>
-                  <th className="px-4 py-2.5">Remaining Variance</th>
+                  <th className="px-4 py-2.5">Unallocated Reserve</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 tabular-nums">
                 {campusFinancials.map((row) => (
                   <tr key={row.campus}>
                     <td className="px-4 py-2.5 font-semibold text-slate-900">
-                      {row.campus}
+                      {getCampusBudgetLabel(row.campus)}
                     </td>
                     <td className="px-4 py-2.5">{row.count}</td>
+                    <td className="px-4 py-2.5 font-semibold text-gsl-700">
+                      {formatCurrency(row.ceiling)}
+                    </td>
                     <td className="px-4 py-2.5 font-semibold">
                       {formatCurrency(row.budget)}
                     </td>
                     <td className="px-4 py-2.5">{formatCurrency(row.spend)}</td>
                     <td
                       className={`px-4 py-2.5 font-semibold ${
-                        row.remaining < 0 ? 'text-red-600' : 'text-emerald-700'
+                        row.reserve < 0 ? 'text-red-600' : 'text-emerald-700'
                       }`}
                     >
-                      {formatCurrency(row.remaining)}
+                      {formatCurrency(row.reserve)}
                     </td>
                   </tr>
                 ))}

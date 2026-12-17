@@ -10,14 +10,15 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatCurrency } from '../../lib/formatters';
-import { Department, DepartmentBudget, Project } from '../../types/portfolio';
+import { formatCurrency, getBudgetAmountForCampus } from '../../lib/formatters';
+import { Campus, Department, DepartmentBudget, Project } from '../../types/portfolio';
 
 // Scoped departments, fiscal envelopes, and projects needed for financial rollup
 interface DepartmentBudgetChartProps {
   departments: Department[];
   budgets: DepartmentBudget[];
   projects: Project[];
+  campusFilter?: Campus | 'ALL';
 }
 
 // Three-series bar chart highlighting budget headroom vs. execution burn per department
@@ -25,13 +26,14 @@ export const DepartmentBudgetChart: React.FC<DepartmentBudgetChartProps> = ({
   departments,
   budgets,
   projects,
+  campusFilter = 'ALL',
 }) => {
   const data = useMemo(() => {
     return departments.map((dept) => {
-      // Sum approved fiscal budget envelopes for this department
+      // Sum approved fiscal budget envelopes for this department (scoped to active campus if selected)
       const ceiling = budgets
         .filter((b) => b.department_id === dept.id && b.status === 'Approved')
-        .reduce((s, b) => s + Number(b.approved_amount || 0), 0);
+        .reduce((s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
 
       // Sum project-level approved budgets and spent totals for this department
       const deptProjects = projects.filter((p) => p.department_id === dept.id);
@@ -48,7 +50,7 @@ export const DepartmentBudgetChart: React.FC<DepartmentBudgetChartProps> = ({
         Spend: spend,
       };
     });
-  }, [budgets, departments, projects]);
+  }, [budgets, campusFilter, departments, projects]);
 
   return (
     <div className="flex h-full flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">

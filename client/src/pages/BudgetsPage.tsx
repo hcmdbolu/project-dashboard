@@ -1,8 +1,11 @@
-// Department fiscal envelope proposals, Super Admin ceiling approvals, and utilization tracking page
+// Department fiscal budgets with auto-summed campus allocations (Lekki, Anthony, Ikoyi, Anthos, All Campuses shared pool)
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Coins,
+  MapPin,
   Plus,
   Send,
   Trash2,
@@ -15,8 +18,37 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { MetricInfoTooltip } from '../components/ui/MetricInfoTooltip';
 import { useAuth } from '../context/AuthContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { formatCurrency } from '../lib/formatters';
-import { DepartmentBudget } from '../types/portfolio';
+import {
+  BUDGET_CAMPUS_ORDER,
+  createEmptyCampusBudgets,
+  formatCurrency,
+  getBudgetAmountForCampus,
+  getCampusBudgetLabel,
+  normalizeCampusBudgets,
+  sumCampusBudgets,
+} from '../lib/formatters';
+import { Campus, CampusBudgetMap, DepartmentBudget } from '../types/portfolio';
+
+type CampusInputStrings = Record<Campus, string>;
+
+function mapToInputStrings(map: CampusBudgetMap): CampusInputStrings {
+  return {
+    Lekki: map.Lekki > 0 ? String(map.Lekki) : '',
+    Anthony: map.Anthony > 0 ? String(map.Anthony) : '',
+    Ikoyi: map.Ikoyi > 0 ? String(map.Ikoyi) : '',
+    Anthos: map.Anthos > 0 ? String(map.Anthos) : '',
+    'All Campuses': map['All Campuses'] > 0 ? String(map['All Campuses']) : '',
+  };
+}
+
+function inputStringsToMap(inputs: CampusInputStrings): CampusBudgetMap {
+  const result = createEmptyCampusBudgets();
+  for (const campus of BUDGET_CAMPUS_ORDER) {
+    const parsed = Number(inputs[campus] || 0);
+    result[campus] = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return result;
+}
 
 export const BudgetsPage: React.FC = () => {
   const {
@@ -39,21 +71,30 @@ export const BudgetsPage: React.FC = () => {
     deleteDepartmentBudget,
   } = usePortfolio();
 
-  // Proposal modal state; editingBudget tracks an existing record so updates always modify it in place
+  // Optional campus filter scoping top KPIs and highlighted campus breakdown rows
+  const [campusFilter, setCampusFilter] = useState<Campus | 'ALL'>('ALL');
+  // Track expanded budget rows revealing per-campus financial breakdowns
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  // Proposal / Update modal state (editingBudget preserves primary key for in-place updates)
   const [proposalOpen, setProposalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<DepartmentBudget | null>(null);
   const [proposalDeptId, setProposalDeptId] = useState<string>('');
   const [fiscalPeriod, setFiscalPeriod] = useState<string>('2026/2027 Session');
-  const [proposedAmount, setProposedAmount] = useState<string>('');
+  const [campusProposedInputs, setCampusProposedInputs] = useState<CampusInputStrings>(() =>
+    mapToInputStrings(createEmptyCampusBudgets())
+  );
   const [proposalNotes, setProposalNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Review modal state used by Super Admin when approving or rejecting a budget envelope
+  // Super Admin Review modal state approving/rejecting the whole department & all campus splits atomically
   const [reviewTarget, setReviewTarget] = useState<DepartmentBudget | null>(null);
   const [reviewDecision, setReviewDecision] = useState<'Approved' | 'Rejected'>(
     'Approved'
   );
-  const [approvedAmountInput, setApprovedAmountInput] = useState<string>('');
+  const [campusApprovedInputs, setCampusApprovedInputs] = useState<CampusInputStrings>(() =>
+    mapToInputStrings(createEmptyCampusBudgets())
+  );
   const [reviewNotesInput, setReviewNotesInput] = useState<string>('');
   const [reviewBusy, setReviewBusy] = useState(false);
 
@@ -61,7 +102,7 @@ export const BudgetsPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<DepartmentBudget | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Scope visible budget rows by role and active department filter, sorted consistently by period desc then department
+  // Scope visible budget rows by role and active department filter, sorted by period desc then department
   const visibleBudgets = useMemo(() => {
     const scoped = isOrgWide
       ? selectedDepartmentId === 'ALL'
@@ -78,6 +119,33 @@ export const BudgetsPage: React.FC = () => {
     });
   }, [budgets, isOrgWide, selectedDepartmentId, departmentId, getDepartmentName]);
 
+  // Index project allocations & actual spend per department AND per (department, campus)
+  const projectRollups = useMemo(() => {
+    const byDept = new Map<string, { allocated: number; spend: number }>();
+    const byDeptCampus = new Map<string, { allocated: number; spend: number; count: number }>();
+
+    allVisibleProjects.forEach((p) => {
+      const alloc = Number(p.approved_budget || 0);
+      const spend = Number(p.actual_spend || 0);
+
+      const dCurr = byDept.get(p.department_id) ?? { allocated: 0, spend: 0 };
+      byDept.set(p.department_id, {
+        allocated: dCurr.allocated + alloc,
+        spend: dCurr.spend + spend,
+      });
+
+      const dcKey = `${p.department_id}|${p.campus}`;
+      const dcCurr = byDeptCampus.get(dcKey) ?? { allocated: 0, spend: 0, count: 0 };
+      byDeptCampus.set(dcKey, {
+        allocated: dcCurr.allocated + alloc,
+        spend: dcCurr.spend + spend,
+        count: dcCurr.count + 1,
+      });
+    });
+
+    return { byDept, byDeptCampus };
+  }, [allVisibleProjects]);
+
   // Compute approved fiscal ceiling, project allocations, spend, and unallocated reserve for top summary cards
   const metrics = useMemo(() => {
     const scopeDeptIds = new Set(
@@ -92,11 +160,13 @@ export const BudgetsPage: React.FC = () => {
 
     const totalCeiling = visibleBudgets
       .filter((b) => b.status === 'Approved')
-      .reduce((sum, b) => sum + Number(b.approved_amount || 0), 0);
+      .reduce((sum, b) => sum + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
 
-    const scopedProjects = allVisibleProjects.filter((p) =>
-      scopeDeptIds.has(p.department_id)
-    );
+    const scopedProjects = allVisibleProjects.filter((p) => {
+      if (!scopeDeptIds.has(p.department_id)) return false;
+      if (campusFilter !== 'ALL' && p.campus !== campusFilter) return false;
+      return true;
+    });
     const totalAllocated = scopedProjects.reduce(
       (sum, p) => sum + Number(p.approved_budget || 0),
       0
@@ -123,20 +193,27 @@ export const BudgetsPage: React.FC = () => {
     isOrgWide,
     selectedDepartmentId,
     departmentId,
+    campusFilter,
   ]);
 
-  // Index project allocations & spend by department ID
-  const allocatedByDept = useMemo(() => {
-    const map = new Map<string, { allocated: number; spend: number }>();
-    allVisibleProjects.forEach((p) => {
-      const current = map.get(p.department_id) ?? { allocated: 0, spend: 0 };
-      map.set(p.department_id, {
-        allocated: current.allocated + Number(p.approved_budget || 0),
-        spend: current.spend + Number(p.actual_spend || 0),
-      });
-    });
-    return map;
-  }, [allVisibleProjects]);
+  // Live auto-summed totals inside the Proposal and Review modals
+  const modalProposedMap = useMemo(
+    () => inputStringsToMap(campusProposedInputs),
+    [campusProposedInputs]
+  );
+  const modalProposedTotal = useMemo(
+    () => sumCampusBudgets(modalProposedMap),
+    [modalProposedMap]
+  );
+
+  const modalApprovedMap = useMemo(
+    () => inputStringsToMap(campusApprovedInputs),
+    [campusApprovedInputs]
+  );
+  const modalApprovedTotal = useMemo(
+    () => sumCampusBudgets(modalApprovedMap),
+    [modalApprovedMap]
+  );
 
   // Detect if a newly typed (department, period) matches an already existing row
   const matchingExistingBudget = useMemo(() => {
@@ -152,13 +229,36 @@ export const BudgetsPage: React.FC = () => {
     );
   }, [budgets, editingBudget?.id, fiscalPeriod, proposalDeptId]);
 
-  // Open modal either to edit an existing budget in place or propose a new period
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const allExpanded =
+    visibleBudgets.length > 0 && visibleBudgets.every((b) => Boolean(expandedIds[b.id]));
+
+  const toggleExpandAll = () => {
+    if (allExpanded) {
+      setExpandedIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      visibleBudgets.forEach((b) => {
+        next[b.id] = true;
+      });
+      setExpandedIds(next);
+    }
+  };
+
+  // Open modal to edit an existing whole-department budget (with its campus breakdown) or propose a new one
   const openProposalModal = (existing?: DepartmentBudget) => {
     if (existing) {
       setEditingBudget(existing);
       setProposalDeptId(existing.department_id);
       setFiscalPeriod(existing.fiscal_period);
-      setProposedAmount(String(existing.proposed_amount));
+      const normalized = normalizeCampusBudgets(
+        existing.campus_proposed_budgets,
+        Number(existing.proposed_amount || 0)
+      );
+      setCampusProposedInputs(mapToInputStrings(normalized));
       setProposalNotes(existing.review_notes || '');
     } else {
       setEditingBudget(null);
@@ -170,28 +270,20 @@ export const BudgetsPage: React.FC = () => {
       const latestPeriod = budgets[0]?.fiscal_period || '2026/2027 Session';
       setProposalDeptId(defaultDept);
       setFiscalPeriod(latestPeriod);
-      setProposedAmount('');
+      setCampusProposedInputs(mapToInputStrings(createEmptyCampusBudgets()));
       setProposalNotes('');
     }
     setProposalOpen(true);
   };
 
-  // Validate amount and update existing budget (via editingBudget.id) or create a new budget row
+  // Persist auto-summed campus budgets in place (when editing) or create a new fiscal period
   const handleProposalSubmit = async (status: 'Draft' | 'Pending Approval') => {
-    const parsedAmount = Number(proposedAmount);
-    if (
-      !proposalDeptId ||
-      !fiscalPeriod.trim() ||
-      !Number.isFinite(parsedAmount) ||
-      parsedAmount < 0
-    ) {
-      return;
-    }
+    if (!proposalDeptId || !fiscalPeriod.trim()) return;
     setSubmitting(true);
     const ok = await submitDepartmentBudget(
       proposalDeptId,
       fiscalPeriod.trim(),
-      parsedAmount,
+      modalProposedMap,
       status,
       proposalNotes.trim(),
       editingBudget?.id
@@ -209,27 +301,34 @@ export const BudgetsPage: React.FC = () => {
   ) => {
     setReviewTarget(budget);
     setReviewDecision(decision);
-    setApprovedAmountInput(
-      decision === 'Approved'
-        ? String(budget.proposed_amount || budget.approved_amount || 0)
-        : '0'
-    );
+    if (decision === 'Approved') {
+      const seedMap =
+        budget.status === 'Approved' && Number(budget.approved_amount || 0) > 0
+          ? normalizeCampusBudgets(
+              budget.campus_approved_budgets,
+              Number(budget.approved_amount || 0)
+            )
+          : normalizeCampusBudgets(
+              budget.campus_proposed_budgets,
+              Number(budget.proposed_amount || 0)
+            );
+      setCampusApprovedInputs(mapToInputStrings(seedMap));
+    } else {
+      setCampusApprovedInputs(mapToInputStrings(createEmptyCampusBudgets()));
+    }
     setReviewNotesInput(budget.review_notes || '');
   };
 
-  // Persist Super Admin Approve/Reject decision and approved Naira ceiling
+  // Persist Super Admin Approve/Reject decision and all campus approved ceilings atomically
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTarget) return;
-    const parsedApproved =
-      reviewDecision === 'Approved' ? Number(approvedAmountInput) : 0;
-    if (!Number.isFinite(parsedApproved) || parsedApproved < 0) return;
 
     setReviewBusy(true);
     const ok = await reviewDepartmentBudget(
       reviewTarget.id,
       reviewDecision,
-      parsedApproved,
+      reviewDecision === 'Approved' ? modalApprovedMap : createEmptyCampusBudgets(),
       reviewNotesInput.trim()
     );
     setReviewBusy(false);
@@ -248,7 +347,7 @@ export const BudgetsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Compact action bar */}
+      {/* Compact filter & action bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {isOrgWide && (
@@ -266,8 +365,50 @@ export const BudgetsPage: React.FC = () => {
               ))}
             </select>
           )}
-          <span className="text-xs text-slate-500">
-            {visibleBudgets.length} {visibleBudgets.length === 1 ? 'record' : 'records'}
+
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 shadow-xs">
+            <MapPin className="h-3.5 w-3.5 text-slate-400" />
+            <select
+              value={campusFilter}
+              onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+              aria-label="Filter budgets by campus"
+              className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+            >
+              <option value="ALL">All Campuses (Whole Dept)</option>
+              {BUDGET_CAMPUS_ORDER.map((c) => (
+                <option key={c} value={c}>
+                  {getCampusBudgetLabel(c)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {((isOrgWide && selectedDepartmentId !== 'ALL') || campusFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isOrgWide) setSelectedDepartmentId('ALL');
+                setCampusFilter('ALL');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
+
+          {visibleBudgets.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleExpandAll}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
+            >
+              {allExpanded ? 'Collapse Campuses' : 'Expand Campuses'}
+            </button>
+          )}
+
+          <span className="text-xs tabular-nums text-slate-500">
+            {visibleBudgets.length} {visibleBudgets.length === 1 ? 'department budget' : 'department budgets'}
           </span>
         </div>
 
@@ -288,14 +429,16 @@ export const BudgetsPage: React.FC = () => {
         <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Approved Ceiling
+              {campusFilter === 'ALL'
+                ? 'Approved Ceiling'
+                : `${campusFilter} Ceiling`}
             </span>
             <div className="flex items-center gap-1.5">
               <Wallet className="h-4 w-4 text-gsl-700" />
               <MetricInfoTooltip
                 title="Approved Budget Ceiling"
-                description="Total department spending envelope authorized by Super Admin for the visible scope."
-                formula="SUM(approved_amount) across department_budgets where status = Approved."
+                description="Total authorized spending limit rolled up from campus budgets across visible departments."
+                formula="Auto-summed from campus_approved_budgets across Approved department_budgets (scoped by active department and campus filter)."
               />
             </div>
           </div>
@@ -318,7 +461,7 @@ export const BudgetsPage: React.FC = () => {
               <Coins className="h-4 w-4 text-slate-600" />
               <MetricInfoTooltip
                 title="Allocated to Projects"
-                description="Combined project-level approved budgets across initiatives in the active department scope."
+                description="Combined project-level approved budgets across initiatives in the active department and campus scope."
                 formula="SUM(approved_budget) across scoped projects."
               />
             </div>
@@ -356,8 +499,8 @@ export const BudgetsPage: React.FC = () => {
             </span>
             <MetricInfoTooltip
               title="Unallocated Ceiling Reserve"
-              description="Remaining departmental budget headroom not yet committed to individual projects. Negative values indicate over-allocation."
-              formula="Approved Budget Ceiling − Allocated to Projects."
+              description="Remaining budget headroom not yet committed to projects. Negative values indicate over-allocation."
+              formula="Approved Ceiling − Allocated to Projects for the active department and campus scope."
             />
           </div>
           <p
@@ -370,12 +513,12 @@ export const BudgetsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Budgets Table */}
+      {/* Expandable Department -> Campus Budgets Table */}
       <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-xs">
         <table className="min-w-full divide-y divide-slate-200/80 text-left text-xs">
           <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <tr>
-              <th className="px-4 py-3">Department</th>
+              <th className="px-4 py-3">Department &amp; Campuses</th>
               <th className="px-4 py-3">Period</th>
               <th className="px-4 py-3 text-right">Proposed</th>
               <th className="px-4 py-3 text-right">Approved Ceiling</th>
@@ -394,103 +537,250 @@ export const BudgetsPage: React.FC = () => {
               </tr>
             ) : (
               visibleBudgets.map((budget) => {
-                const deptStats = allocatedByDept.get(budget.department_id) ?? {
-                  allocated: 0,
-                  spend: 0,
-                };
+                const campusProposed = normalizeCampusBudgets(
+                  budget.campus_proposed_budgets,
+                  Number(budget.proposed_amount || 0)
+                );
+                const campusApproved =
+                  budget.status === 'Approved'
+                    ? normalizeCampusBudgets(
+                        budget.campus_approved_budgets,
+                        Number(budget.approved_amount || 0)
+                      )
+                    : createEmptyCampusBudgets();
+
+                const rowProposed = getBudgetAmountForCampus(budget, 'proposed', campusFilter);
+                const rowApproved = getBudgetAmountForCampus(budget, 'approved', campusFilter);
+
+                const deptStats =
+                  campusFilter === 'ALL'
+                    ? projectRollups.byDept.get(budget.department_id) ?? {
+                        allocated: 0,
+                        spend: 0,
+                      }
+                    : projectRollups.byDeptCampus.get(
+                        `${budget.department_id}|${campusFilter}`
+                      ) ?? { allocated: 0, spend: 0 };
+
                 const overCeiling =
-                  budget.status === 'Approved' &&
-                  deptStats.allocated > Number(budget.approved_amount || 0);
+                  budget.status === 'Approved' && deptStats.allocated > rowApproved;
                 // Department Admins may only update non-approved proposals (matching DB RLS); Super Admin can update any row
                 const canUpdateRow =
                   canProposeBudgets &&
                   (isSuperAdmin ||
                     (budget.department_id === departmentId && budget.status !== 'Approved'));
 
+                const isExpanded = Boolean(expandedIds[budget.id]) || campusFilter !== 'ALL';
+                const activeCampusMap =
+                  budget.status === 'Approved' ? campusApproved : campusProposed;
+                const activeCampusPills = BUDGET_CAMPUS_ORDER.filter(
+                  (c) => activeCampusMap[c] > 0
+                );
+
                 return (
-                  <tr key={budget.id} className="transition-colors hover:bg-slate-50/70">
-                    <td className="px-4 py-3.5 align-top">
-                      <DepartmentBadge
-                        name={getDepartmentName(budget.department_id)}
-                      />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top font-semibold text-slate-900">
-                      {budget.fiscal_period}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-medium tabular-nums text-slate-700">
-                      {formatCurrency(Number(budget.proposed_amount || 0))}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-semibold tabular-nums text-gsl-800">
-                      {formatCurrency(Number(budget.approved_amount || 0))}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top tabular-nums">
-                      <p
-                        className={`font-semibold ${
-                          overCeiling ? 'text-red-600' : 'text-slate-900'
-                        }`}
-                      >
-                        {formatCurrency(deptStats.allocated)}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {formatCurrency(deptStats.spend)} spent
-                      </p>
-                    </td>
-                    <td className="px-4 py-3.5 align-top">
-                      <BudgetStatusBadge status={budget.status} />
-                    </td>
-                    <td className="max-w-xs px-4 py-3.5 align-top text-slate-600">
-                      <p className="line-clamp-2">{budget.review_notes || '—'}</p>
-                      {budget.submitted_by && (
-                        <p className="mt-0.5 text-[10px] text-slate-400">
-                          {getProfileName(budget.submitted_by)}
-                        </p>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
-                      <div className="inline-flex items-center gap-1.5">
-                        {canUpdateRow && (
+                  <React.Fragment key={budget.id}>
+                    <tr className="transition-colors hover:bg-slate-50/70">
+                      <td className="px-4 py-3.5 align-top">
+                        <div className="flex items-start gap-2">
                           <button
                             type="button"
-                            onClick={() => openProposalModal(budget)}
-                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                            onClick={() => toggleExpanded(budget.id)}
+                            className="mt-0.5 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                            aria-label={
+                              isExpanded
+                                ? 'Collapse campus breakdown'
+                                : 'Expand campus breakdown'
+                            }
                           >
-                            Update
+                            {isExpanded ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" />
+                            )}
                           </button>
+                          <div className="min-w-0">
+                            <DepartmentBadge
+                              name={getDepartmentName(budget.department_id)}
+                            />
+                            {activeCampusPills.length > 0 && (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {activeCampusPills.map((c) => (
+                                  <span
+                                    key={c}
+                                    className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600"
+                                  >
+                                    <span>{c === 'All Campuses' ? 'Shared' : c}:</span>
+                                    <span className="font-semibold text-slate-800">
+                                      {formatCurrency(activeCampusMap[c], true)}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 align-top font-semibold text-slate-900">
+                        {budget.fiscal_period}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-medium tabular-nums text-slate-700">
+                        {formatCurrency(rowProposed)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-semibold tabular-nums text-gsl-800">
+                        {formatCurrency(rowApproved)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right align-top tabular-nums">
+                        <p
+                          className={`font-semibold ${
+                            overCeiling ? 'text-red-600' : 'text-slate-900'
+                          }`}
+                        >
+                          {formatCurrency(deptStats.allocated)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {formatCurrency(deptStats.spend)} spent
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        <BudgetStatusBadge status={budget.status} />
+                      </td>
+                      <td className="max-w-xs px-4 py-3.5 align-top text-slate-600">
+                        <p className="line-clamp-2">{budget.review_notes || '—'}</p>
+                        {budget.submitted_by && (
+                          <p className="mt-0.5 text-[10px] text-slate-400">
+                            {getProfileName(budget.submitted_by)}
+                          </p>
                         )}
-
-                        {canApproveBudgets && (
-                          <>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canUpdateRow && (
                             <button
                               type="button"
-                              onClick={() => openReviewModal(budget, 'Approved')}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
+                              onClick={() => openProposalModal(budget)}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
                             >
-                              <CheckCircle2 className="h-3 w-3" />
-                              Approve
+                              Update
                             </button>
-                            {budget.status !== 'Rejected' && (
+                          )}
+
+                          {canApproveBudgets && (
+                            <>
                               <button
                                 type="button"
-                                onClick={() => openReviewModal(budget, 'Rejected')}
-                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-100"
+                                onClick={() => openReviewModal(budget, 'Approved')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
                               >
-                                <XCircle className="h-3 w-3" />
-                                Reject
+                                <CheckCircle2 className="h-3 w-3" />
+                                Approve
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(budget)}
-                              className="rounded-lg p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                              title="Delete budget"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                              {budget.status !== 'Rejected' && (
+                                <button
+                                  type="button"
+                                  onClick={() => openReviewModal(budget, 'Rejected')}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-100"
+                                >
+                                  <XCircle className="h-3 w-3" />
+                                  Reject
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(budget)}
+                                className="rounded-lg p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                                title="Delete budget"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+
+                    {/* Expanded Campus Sub-Rows rolled up into this whole Department budget */}
+                    {isExpanded &&
+                      BUDGET_CAMPUS_ORDER.filter(
+                        (c) => campusFilter === 'ALL' || campusFilter === c
+                      ).map((campus) => {
+                        const cProposed = campusProposed[campus];
+                        const cApproved = campusApproved[campus];
+                        const cStats = projectRollups.byDeptCampus.get(
+                          `${budget.department_id}|${campus}`
+                        ) ?? { allocated: 0, spend: 0, count: 0 };
+                        const cRemaining = cApproved - cStats.allocated;
+                        const cOverrun =
+                          budget.status === 'Approved' && cStats.allocated > cApproved;
+                        const deptTotalForShare =
+                          budget.status === 'Approved'
+                            ? Number(budget.approved_amount || 0)
+                            : Number(budget.proposed_amount || 0);
+                        const sharePct =
+                          deptTotalForShare > 0
+                            ? Math.round(
+                                ((budget.status === 'Approved' ? cApproved : cProposed) /
+                                  deptTotalForShare) *
+                                  100
+                              )
+                            : 0;
+
+                        return (
+                          <tr
+                            key={`${budget.id}-${campus}`}
+                            className="bg-slate-50/55 text-[11px]"
+                          >
+                            <td className="py-2.5 pl-12 pr-4">
+                              <div className="flex items-center gap-2">
+                                <span className="h-1.5 w-1.5 rounded-full bg-gsl-600/70" />
+                                <span className="font-medium text-slate-800">
+                                  {getCampusBudgetLabel(campus)}
+                                </span>
+                                <span className="rounded bg-white px-1.5 py-0.5 text-[10px] tabular-nums text-slate-500 ring-1 ring-slate-200/80">
+                                  {sharePct}%
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-400">
+                              {cStats.count} {cStats.count === 1 ? 'project' : 'projects'}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-slate-600">
+                              {formatCurrency(cProposed)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums text-gsl-800">
+                              {formatCurrency(cApproved)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                              <span
+                                className={
+                                  cOverrun
+                                    ? 'font-semibold text-red-600'
+                                    : 'font-medium text-slate-800'
+                                }
+                              >
+                                {formatCurrency(cStats.allocated)}
+                              </span>
+                              <span className="ml-1.5 text-slate-400">
+                                ({formatCurrency(cStats.spend, true)} spent)
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 tabular-nums" colSpan={3}>
+                              {budget.status === 'Approved' ? (
+                                <span
+                                  className={`font-medium ${
+                                    cRemaining < 0 ? 'text-red-600' : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {cRemaining < 0 ? 'Over by ' : 'Reserve: '}
+                                  {formatCurrency(Math.abs(cRemaining))}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">Awaiting approval</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </React.Fragment>
                 );
               })
             )}
@@ -498,10 +788,10 @@ export const BudgetsPage: React.FC = () => {
         </table>
       </div>
 
-      {/* Proposal / Update Modal */}
+      {/* Unified Proposal / Update Modal with Auto-Summed Campus Allocations */}
       {proposalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
-          <div className="animate-modal-in w-full max-w-lg rounded-xl border border-slate-200/80 bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+          <div className="animate-modal-in max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
               <h3 className="text-base font-semibold text-slate-900">
                 {editingBudget ? 'Update Department Budget' : 'Propose Department Budget'}
@@ -527,30 +817,30 @@ export const BudgetsPage: React.FC = () => {
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  Department
-                </label>
-                {isSuperAdmin && !editingBudget ? (
-                  <select
-                    value={proposalDeptId}
-                    onChange={(e) => setProposalDeptId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
-                  >
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.code})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
-                    {getDepartmentName(proposalDeptId)}
-                  </div>
-                )}
-              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Department
+                  </label>
+                  {isSuperAdmin && !editingBudget ? (
+                    <select
+                      value={proposalDeptId}
+                      onChange={(e) => setProposalDeptId(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
+                    >
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.code})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                      {getDepartmentName(proposalDeptId)}
+                    </div>
+                  )}
+                </div>
 
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700">
                     Fiscal Period
@@ -564,20 +854,67 @@ export const BudgetsPage: React.FC = () => {
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Proposed Ceiling (NGN)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    required
-                    value={proposedAmount}
-                    onChange={(e) => setProposedAmount(e.target.value)}
-                    placeholder="0"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-gsl-600 focus:outline-none"
-                  />
+              </div>
+
+              {/* Campus Allocations Grid (auto-sums to whole department total) */}
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800">
+                    Campus Budget Breakdown (NGN)
+                  </span>
+                  <span className="text-[11px] text-slate-500">Auto-summed</span>
+                </div>
+
+                <div className="space-y-2">
+                  {BUDGET_CAMPUS_ORDER.map((campus) => {
+                    const numericVal = modalProposedMap[campus];
+                    const share =
+                      modalProposedTotal > 0
+                        ? Math.round((numericVal / modalProposedTotal) * 100)
+                        : 0;
+                    return (
+                      <div
+                        key={campus}
+                        className="grid grid-cols-12 items-center gap-2"
+                      >
+                        <label
+                          htmlFor={`propose-${campus}`}
+                          className="col-span-6 flex items-center justify-between text-xs font-medium text-slate-700"
+                        >
+                          <span>{getCampusBudgetLabel(campus)}</span>
+                          <span className="text-[10px] tabular-nums text-slate-400">
+                            {share}%
+                          </span>
+                        </label>
+                        <div className="col-span-6">
+                          <input
+                            id={`propose-${campus}`}
+                            type="number"
+                            min={0}
+                            step="any"
+                            placeholder="0"
+                            value={campusProposedInputs[campus]}
+                            onChange={(e) =>
+                              setCampusProposedInputs((prev) => ({
+                                ...prev,
+                                [campus]: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-right text-xs font-medium tabular-nums text-slate-900 focus:border-gsl-600 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-2.5">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Whole Department Total
+                  </span>
+                  <span className="text-sm font-bold tabular-nums text-gsl-800">
+                    {formatCurrency(modalProposedTotal)}
+                  </span>
                 </div>
               </div>
 
@@ -586,7 +923,7 @@ export const BudgetsPage: React.FC = () => {
                   Notes
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={proposalNotes}
                   onChange={(e) => setProposalNotes(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
@@ -594,7 +931,7 @@ export const BudgetsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -607,7 +944,11 @@ export const BudgetsPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={submitting || !proposedAmount || Boolean(editingBudget && matchingExistingBudget)}
+                disabled={
+                  submitting ||
+                  !fiscalPeriod.trim() ||
+                  Boolean(editingBudget && matchingExistingBudget)
+                }
                 onClick={() => handleProposalSubmit('Draft')}
                 className="rounded-lg border border-gsl-200 bg-gsl-50 px-3.5 py-2 text-xs font-semibold text-gsl-800 transition hover:bg-gsl-100 disabled:opacity-50"
               >
@@ -615,7 +956,11 @@ export const BudgetsPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={submitting || !proposedAmount || Boolean(editingBudget && matchingExistingBudget)}
+                disabled={
+                  submitting ||
+                  !fiscalPeriod.trim() ||
+                  Boolean(editingBudget && matchingExistingBudget)
+                }
                 onClick={() => handleProposalSubmit('Pending Approval')}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gsl-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-gsl-800 disabled:opacity-50"
               >
@@ -627,17 +972,17 @@ export const BudgetsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Super Admin Review Modal */}
+      {/* Unified Super Admin Review Modal (approves all campus splits + whole department ceiling together) */}
       {reviewTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleReviewSubmit}
-            className="animate-modal-in w-full max-w-md space-y-4 rounded-xl border border-slate-200/80 bg-white p-6 shadow-xl"
+            className="animate-modal-in max-h-[92vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
               <h3 className="text-base font-semibold text-slate-900">
                 {reviewDecision === 'Approved'
-                  ? 'Approve Budget Ceiling'
+                  ? 'Approve Department Budget'
                   : 'Reject Budget Proposal'}
               </h3>
               <button
@@ -649,30 +994,76 @@ export const BudgetsPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-              <p className="font-semibold text-slate-900">
-                {getDepartmentName(reviewTarget.department_id)} •{' '}
-                {reviewTarget.fiscal_period}
-              </p>
-              <p className="mt-1 tabular-nums">
-                Proposed: <strong>{formatCurrency(Number(reviewTarget.proposed_amount || 0))}</strong>
-              </p>
+            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3.5 py-2.5 text-xs">
+              <span className="font-semibold text-slate-900">
+                {getDepartmentName(reviewTarget.department_id)} · {reviewTarget.fiscal_period}
+              </span>
+              <span className="tabular-nums text-slate-600">
+                Proposed:{' '}
+                <strong className="text-slate-900">
+                  {formatCurrency(Number(reviewTarget.proposed_amount || 0))}
+                </strong>
+              </span>
             </div>
 
             {reviewDecision === 'Approved' && (
-              <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  Approved Ceiling (NGN)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  required
-                  value={approvedAmountInput}
-                  onChange={(e) => setApprovedAmountInput(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold tabular-nums text-slate-900 focus:border-gsl-600 focus:outline-none"
-                />
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
+                <div className="mb-2 grid grid-cols-12 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <span className="col-span-5">Campus</span>
+                  <span className="col-span-3 text-right">Proposed</span>
+                  <span className="col-span-4 text-right">Approved (NGN)</span>
+                </div>
+
+                <div className="space-y-2">
+                  {BUDGET_CAMPUS_ORDER.map((campus) => {
+                    const proposedMap = normalizeCampusBudgets(
+                      reviewTarget.campus_proposed_budgets,
+                      Number(reviewTarget.proposed_amount || 0)
+                    );
+                    return (
+                      <div
+                        key={campus}
+                        className="grid grid-cols-12 items-center gap-2"
+                      >
+                        <label
+                          htmlFor={`approve-${campus}`}
+                          className="col-span-5 text-xs font-medium text-slate-700"
+                        >
+                          {getCampusBudgetLabel(campus)}
+                        </label>
+                        <span className="col-span-3 text-right text-xs tabular-nums text-slate-500">
+                          {formatCurrency(proposedMap[campus], true)}
+                        </span>
+                        <div className="col-span-4">
+                          <input
+                            id={`approve-${campus}`}
+                            type="number"
+                            min={0}
+                            step="any"
+                            placeholder="0"
+                            value={campusApprovedInputs[campus]}
+                            onChange={(e) =>
+                              setCampusApprovedInputs((prev) => ({
+                                ...prev,
+                                [campus]: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-slate-900 focus:border-gsl-600 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-2.5">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Approved Department Ceiling
+                  </span>
+                  <span className="text-sm font-bold tabular-nums text-emerald-700">
+                    {formatCurrency(modalApprovedTotal)}
+                  </span>
+                </div>
               </div>
             )}
 
@@ -681,14 +1072,14 @@ export const BudgetsPage: React.FC = () => {
                 Review Notes
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={reviewNotesInput}
                 onChange={(e) => setReviewNotesInput(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-gsl-600 focus:outline-none"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
               <button
                 type="button"
                 onClick={() => setReviewTarget(null)}
@@ -708,7 +1099,7 @@ export const BudgetsPage: React.FC = () => {
                 {reviewBusy
                   ? 'Saving...'
                   : reviewDecision === 'Approved'
-                  ? 'Approve'
+                  ? 'Approve Whole Budget'
                   : 'Reject'}
               </button>
             </div>

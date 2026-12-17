@@ -1,7 +1,12 @@
 // Search, multi-attribute filter dropdowns, and action toolbar for MasterPortfolioPage
 import React from 'react';
 import { Download, FileSpreadsheet, Plus, Search, X } from 'lucide-react';
-import { CAMPUSES, getRagLabel, RAG_STATUSES } from '../../lib/formatters';
+import {
+  BUDGET_CAMPUS_ORDER,
+  getCampusBudgetLabel,
+  getRagLabel,
+  RAG_STATUSES,
+} from '../../lib/formatters';
 import { Campus, CategoryItem, Department, RagStatus } from '../../types/portfolio';
 
 // Controlled filter states, dropdown option collections, and import/export/create callbacks
@@ -115,9 +120,9 @@ export const PortfolioToolbar: React.FC<PortfolioToolbarProps> = ({
             aria-label="Filter by campus"
           >
             <option value="ALL">All Campuses</option>
-            {CAMPUSES.map((c) => (
+            {BUDGET_CAMPUS_ORDER.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {getCampusBudgetLabel(c)}
               </option>
             ))}
           </select>
