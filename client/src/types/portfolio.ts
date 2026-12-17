@@ -97,18 +97,21 @@ export interface PillarBreakdown {
   weightLabel: string;
   score: number;
   detail: string;
+  hasData?: boolean;
 }
 
 export type HealthBandStatus =
   | 'On Track'
   | 'Attention Needed'
-  | 'Critical / Intervention Required';
+  | 'Critical / Intervention Required'
+  | 'No Data';
 
 // Weighted Enterprise Health Score aggregate rendered in EnterpriseHealthHero
 export interface EnterpriseHealthScore {
   overallScore: number;
   status: HealthBandStatus;
   trendDelta: number | null;
+  hasData: boolean;
   pillars: PillarBreakdown[];
 }
 
@@ -127,6 +130,7 @@ export interface DepartmentScorecardRow {
   overdueActions: number;
   burnDeltaPct: number;
   status: HealthBandStatus;
+  hasData: boolean;
   topActionNote: string;
 }
 

@@ -239,14 +239,16 @@ export const OperationalKpisPage: React.FC = () => {
           </div>
           <p
             className={`mt-2 text-2xl font-semibold tabular-nums ${
-              avgAttainment >= 90
+              filteredKpis.length === 0
+                ? 'text-slate-400'
+                : avgAttainment >= 90
                 ? 'text-emerald-700'
                 : avgAttainment >= 75
                 ? 'text-amber-700'
                 : 'text-red-600'
             }`}
           >
-            {avgAttainment}%
+            {filteredKpis.length > 0 ? `${avgAttainment}%` : '—'}
           </p>
         </div>
 

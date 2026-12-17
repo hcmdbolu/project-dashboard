@@ -204,7 +204,8 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
       {renderStandardCard({
         key: 'avg_percent_complete',
         label: 'Avg Completion',
-        value: `${kpis.avgPercentComplete}%`,
+        value: kpis.totalProjects > 0 ? `${kpis.avgPercentComplete}%` : '—',
+        subtext: kpis.totalProjects === 0 ? 'No projects in scope' : undefined,
         infoDescription:
           'Mean completion progress across all initiatives in the current scope.',
         infoFormula: 'ROUND(SUM(percent_complete) ÷ Total Projects).',
@@ -241,7 +242,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({ kpis, onSelectKpi }) => {
         key: 'actual_spend',
         label: 'Actual Spend',
         value: formatCurrency(kpis.totalActualSpend, true),
-        subtext: `${utilization}% utilized`,
+        subtext: kpis.allocatedBudget > 0 ? `${utilization}% utilized` : 'No allocation',
         infoDescription:
           'Cumulative Naira expenditure recorded across initiatives to date.',
         infoFormula: 'SUM(actual_spend) across scoped projects; subtext shows (Actual Spend ÷ Allocated) × 100%.',

@@ -10,7 +10,7 @@ export const DepartmentManagementPage: React.FC = () => {
   const {
     departments,
     profiles,
-    budgets,
+    allVisibleBudgets,
     allVisibleProjects,
     createDepartment,
     updateDepartment,
@@ -48,13 +48,13 @@ export const DepartmentManagementPage: React.FC = () => {
         entry.allocated += Number(proj.approved_budget || 0);
       }
     });
-    budgets.forEach((b) => {
+    allVisibleBudgets.forEach((b) => {
       if (b.status === 'Approved' && map.has(b.department_id)) {
         map.get(b.department_id)!.ceiling += Number(b.approved_amount || 0);
       }
     });
     return map;
-  }, [departments, profiles, allVisibleProjects, budgets]);
+  }, [departments, profiles, allVisibleProjects, allVisibleBudgets]);
 
   const openCreate = () => {
     setEditingDept(null);

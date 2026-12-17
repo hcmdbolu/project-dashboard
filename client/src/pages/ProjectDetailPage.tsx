@@ -50,10 +50,10 @@ export const ProjectDetailPage: React.FC = () => {
     categories,
     strategicPillars,
     profiles,
-    budgets,
+    allVisibleBudgets,
     allVisibleProjects,
-    risks,
-    actions,
+    allVisibleRisks,
+    allVisibleActions,
     auditLogs,
     getDepartmentName,
     getCategoryName,
@@ -76,13 +76,13 @@ export const ProjectDetailPage: React.FC = () => {
   );
 
   const projectRisks = useMemo(
-    () => (project ? risks.filter((r) => r.project_id === project.id) : []),
-    [risks, project]
+    () => (project ? allVisibleRisks.filter((r) => r.project_id === project.id) : []),
+    [allVisibleRisks, project]
   );
 
   const projectActions = useMemo(
-    () => (project ? actions.filter((a) => a.project_id === project.id) : []),
-    [actions, project]
+    () => (project ? allVisibleActions.filter((a) => a.project_id === project.id) : []),
+    [allVisibleActions, project]
   );
 
   const projectAuditLogs = useMemo(
@@ -870,7 +870,7 @@ export const ProjectDetailPage: React.FC = () => {
         categories={categories}
         strategicPillars={strategicPillars}
         profiles={profiles}
-        budgets={budgets}
+        budgets={allVisibleBudgets}
         allProjects={allVisibleProjects}
         lockedDepartmentId={isSuperAdmin ? null : departmentId}
         canAddCategory={canCreateProject}

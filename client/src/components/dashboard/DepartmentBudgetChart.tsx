@@ -10,7 +10,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatCurrency, getBudgetAmountForCampus } from '../../lib/formatters';
+import {
+  formatCurrency,
+  getBudgetAmountForCampus,
+  getCampusBudgetLabel,
+} from '../../lib/formatters';
 import { Campus, Department, DepartmentBudget, Project } from '../../types/portfolio';
 
 // Scoped departments, fiscal envelopes, and projects needed for financial rollup
@@ -52,50 +56,62 @@ export const DepartmentBudgetChart: React.FC<DepartmentBudgetChartProps> = ({
     });
   }, [budgets, campusFilter, departments, projects]);
 
+  const hasAnyValues = useMemo(
+    () => data.some((d) => d.Ceiling > 0 || d.Allocated > 0 || d.Spend > 0),
+    [data]
+  );
+
   return (
     <div className="flex h-full flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
       <h3 className="mb-3 text-sm font-semibold text-slate-900">
         Department Budget vs. Spend
+        {campusFilter !== 'ALL' ? ` · ${getCampusBudgetLabel(campusFilter)}` : ''}
       </h3>
 
-      <div className="h-64 w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-            <XAxis
-              dataKey="department"
-              tick={{ fontSize: 11, fill: '#334155' }}
-              axisLine={{ stroke: '#cbd5e1' }}
-              tickLine={false}
-            />
-            <YAxis
-              tickFormatter={(v: number) => `₦${Math.round(v / 1_000_000)}M`}
-              tick={{ fontSize: 11, fill: '#475569' }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <Tooltip
-              cursor={{ fill: '#f1f5f9' }}
-              contentStyle={{
-                borderRadius: '0.75rem',
-                borderColor: '#e2e8f0',
-                fontSize: '12px',
-              }}
-              formatter={(value: number) => formatCurrency(value)}
-            />
-            <Legend
-              verticalAlign="bottom"
-              height={30}
-              formatter={(v) => (
-                <span className="text-[11px] font-medium text-slate-700">{v}</span>
-              )}
-            />
-            <Bar dataKey="Ceiling" fill="#1b4332" radius={[4, 4, 0, 0]} maxBarSize={26} />
-            <Bar dataKey="Allocated" fill="#2d6a4f" radius={[4, 4, 0, 0]} maxBarSize={26} />
-            <Bar dataKey="Spend" fill="#64748b" radius={[4, 4, 0, 0]} maxBarSize={26} />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      {!hasAnyValues ? (
+        <div className="flex flex-1 items-center justify-center py-12 text-sm text-slate-400">
+          No budget or spend data in this scope
+        </div>
+      ) : (
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+              <XAxis
+                dataKey="department"
+                tick={{ fontSize: 11, fill: '#334155' }}
+                axisLine={{ stroke: '#cbd5e1' }}
+                tickLine={false}
+              />
+              <YAxis
+                tickFormatter={(v: number) => formatCurrency(v, true)}
+                tick={{ fontSize: 11, fill: '#475569' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                cursor={{ fill: '#f1f5f9' }}
+                contentStyle={{
+                  borderRadius: '0.75rem',
+                  borderColor: '#e2e8f0',
+                  fontSize: '12px',
+                }}
+                formatter={(value: number) => formatCurrency(value)}
+              />
+              <Legend
+                verticalAlign="bottom"
+                height={30}
+                formatter={(v) => (
+                  <span className="text-[11px] font-medium text-slate-700">{v}</span>
+                )}
+              />
+              <Bar dataKey="Ceiling" fill="#1b4332" radius={[4, 4, 0, 0]} maxBarSize={26} />
+              <Bar dataKey="Allocated" fill="#2d6a4f" radius={[4, 4, 0, 0]} maxBarSize={26} />
+              <Bar dataKey="Spend" fill="#64748b" radius={[4, 4, 0, 0]} maxBarSize={26} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 };

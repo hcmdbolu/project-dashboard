@@ -29,7 +29,7 @@ export const MasterPortfolioPage: React.FC = () => {
     categories,
     strategicPillars,
     profiles,
-    budgets,
+    allVisibleBudgets,
     projects,
     allVisibleProjects,
     risks,
@@ -312,7 +312,7 @@ export const MasterPortfolioPage: React.FC = () => {
         categories={categories}
         strategicPillars={strategicPillars}
         profiles={profiles}
-        budgets={budgets}
+        budgets={allVisibleBudgets}
         allProjects={allVisibleProjects}
         lockedDepartmentId={isSuperAdmin ? null : departmentId}
         canAddCategory={canCreateProject}

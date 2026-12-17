@@ -116,7 +116,7 @@ export const ReportsPage: React.FC = () => {
         actions: actions.filter((a) => scopedIds.has(a.project_id)),
         budgets: scopedBudgets,
         operationalKpis: scopedOperationalKpis,
-        snapshots: healthSnapshots,
+        snapshots: campusFilter === 'ALL' ? healthSnapshots : [],
         departmentId: activeDepartment?.id ?? null,
         campusFilter,
       }),
@@ -146,8 +146,11 @@ export const ReportsPage: React.FC = () => {
   // Summarize approved campus ceiling, allocated project budgets, spend, and reserve per campus
   const campusFinancials = useMemo(() => {
     const approvedBudgets = scopedBudgets.filter((b) => b.status === 'Approved');
-    return BUDGET_CAMPUS_ORDER.map((campus) => {
-      const items = projects.filter((p) => p.campus === campus);
+    const visibleCampuses = BUDGET_CAMPUS_ORDER.filter(
+      (campus) => campusFilter === 'ALL' || campus === campusFilter
+    );
+    return visibleCampuses.map((campus) => {
+      const items = scopedProjects.filter((p) => p.campus === campus);
       const ceiling = approvedBudgets.reduce(
         (a, b) => a + getBudgetAmountForCampus(b, 'approved', campus),
         0
@@ -164,7 +167,7 @@ export const ReportsPage: React.FC = () => {
         remaining: budget - spend,
       };
     });
-  }, [projects, scopedBudgets]);
+  }, [campusFilter, scopedBudgets, scopedProjects]);
 
   const departmentFinancials = useMemo(() => {
     const visibleDepts = activeDepartment ? [activeDepartment] : departments;
@@ -334,7 +337,7 @@ export const ReportsPage: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-500">
                 {activeDepartment?.name ?? 'All Departments'} ·{' '}
-                {campusFilter === 'ALL' ? 'All Campuses' : campusFilter} ·{' '}
+                {campusFilter === 'ALL' ? 'All Campuses' : getCampusBudgetLabel(campusFilter)} ·{' '}
                 {formatDate(getTodayIso())}
               </p>
             </div>
@@ -356,8 +359,12 @@ export const ReportsPage: React.FC = () => {
                   COO Executive Outcome Brief
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <span className="text-2xl font-extrabold text-slate-900">
-                    {reportHealth.overallScore}%
+                  <span
+                    className={`text-2xl font-extrabold tabular-nums ${
+                      reportHealth.hasData ? 'text-slate-900' : 'text-slate-400'
+                    }`}
+                  >
+                    {reportHealth.hasData ? `${reportHealth.overallScore}%` : '—'}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
@@ -371,7 +378,7 @@ export const ReportsPage: React.FC = () => {
                     />
                     {reportHealth.status}
                   </span>
-                  {reportHealth.trendDelta !== null && (
+                  {reportHealth.hasData && reportHealth.trendDelta !== null && (
                     <span className="text-xs font-semibold text-slate-600">
                       ({reportHealth.trendDelta >= 0 ? '+' : ''}
                       {reportHealth.trendDelta}% vs prior snapshot)
@@ -397,24 +404,33 @@ export const ReportsPage: React.FC = () => {
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-              {reportHealth.pillars.map((pillar) => (
-                <div
-                  key={pillar.key}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2"
-                >
-                  <div className="flex items-start justify-between gap-1.5">
-                    <p className="text-[10px] font-semibold uppercase text-slate-500">
-                      {pillar.label} ({pillar.weightLabel})
+              {reportHealth.pillars.map((pillar) => {
+                const pillarHasData = reportHealth.hasData && pillar.hasData !== false;
+                return (
+                  <div
+                    key={pillar.key}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <div className="flex items-start justify-between gap-1.5">
+                      <p className="text-[10px] font-semibold uppercase text-slate-500">
+                        {pillar.label} ({pillar.weightLabel})
+                      </p>
+                      <MetricInfoTooltip
+                        title={`${pillar.label} (${pillar.weightLabel})`}
+                        description={pillar.detail}
+                        formula={`Contributes ${pillar.weightLabel} to the composite Enterprise Health Score.`}
+                      />
+                    </div>
+                    <p
+                      className={`mt-0.5 text-sm font-bold tabular-nums ${
+                        pillarHasData ? 'text-slate-900' : 'text-slate-400'
+                      }`}
+                    >
+                      {pillarHasData ? `${pillar.score}%` : '—'}
                     </p>
-                    <MetricInfoTooltip
-                      title={`${pillar.label} (${pillar.weightLabel})`}
-                      description={pillar.detail}
-                      formula={`Contributes ${pillar.weightLabel} to the composite Enterprise Health Score.`}
-                    />
                   </div>
-                  <p className="mt-0.5 text-sm font-bold text-slate-900">{pillar.score}%</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -430,7 +446,7 @@ export const ReportsPage: React.FC = () => {
             },
             {
               label: 'Avg Completion',
-              value: `${scopedKpis.avgPercentComplete}%`,
+              value: scopedKpis.totalProjects > 0 ? `${scopedKpis.avgPercentComplete}%` : '—',
               description: 'Average physical completion percentage across reported projects.',
               formula: 'ROUND(SUM(percent_complete) ÷ Total Projects).',
             },
@@ -665,35 +681,43 @@ export const ReportsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {scopedProjects.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-3 py-2.5 font-mono font-bold text-gsl-700">
-                      {p.project_code}
+                {scopedProjects.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-3 py-6 text-center text-slate-400">
+                      No initiatives match this filter.
                     </td>
-                    <td className="px-3 py-2.5">
-                      <DepartmentBadge name={getDepartmentName(p.department_id)} />
-                    </td>
-                    <td className="px-3 py-2.5 font-semibold text-slate-900">
-                      {p.name}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <CampusBadge campus={p.campus} />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <RagBadge status={p.rag_status} />
-                    </td>
-                    <td className="px-3 py-2.5 font-semibold">
-                      {p.percent_complete}%
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      {formatCurrency(p.approved_budget)}
-                    </td>
-                    <td className="px-3 py-2.5 font-semibold tabular-nums">
-                      {Number(p.priority_score || 0).toFixed(2)}
-                    </td>
-                    <td className="px-3 py-2.5 text-slate-600">{p.next_milestone}</td>
                   </tr>
-                ))}
+                ) : (
+                  scopedProjects.map((p) => (
+                    <tr key={p.id}>
+                      <td className="px-3 py-2.5 font-mono font-bold text-gsl-700">
+                        {p.project_code}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <DepartmentBadge name={getDepartmentName(p.department_id)} />
+                      </td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-900">
+                        {p.name}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <CampusBadge campus={p.campus} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <RagBadge status={p.rag_status} />
+                      </td>
+                      <td className="px-3 py-2.5 font-semibold">
+                        {p.percent_complete}%
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        {formatCurrency(p.approved_budget)}
+                      </td>
+                      <td className="px-3 py-2.5 font-semibold tabular-nums">
+                        {Number(p.priority_score || 0).toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-600">{p.next_milestone}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

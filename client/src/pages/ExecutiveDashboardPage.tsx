@@ -183,6 +183,11 @@ export const ExecutiveDashboardPage: React.FC = () => {
     ? activeDepartment.name
     : 'All Departments';
 
+  const activeScopeLabel =
+    campusFilter === 'ALL'
+      ? activeDepartmentLabel
+      : `${activeDepartmentLabel} · ${getCampusBudgetLabel(campusFilter)}`;
+
   return (
     <div className="space-y-5">
       {/* Compact Scope & Navigation Bar */}
@@ -301,7 +306,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <>
               <EnterpriseHealthHero
                 health={enterpriseHealth}
-                scopeLabel={activeDepartmentLabel}
+                scopeLabel={activeScopeLabel}
                 isSuperAdmin={isSuperAdmin}
                 canViewOperations={isSuperAdmin}
                 onCaptureSnapshot={() => void captureHealthSnapshot()}
@@ -365,6 +370,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                   : activeDepartment
                   ? `${activeDepartment.name} Projects`
                   : 'All Projects'}
+                {campusFilter !== 'ALL' ? ` · ${getCampusBudgetLabel(campusFilter)}` : ''}
               </h3>
               <Link
                 to="/projects"

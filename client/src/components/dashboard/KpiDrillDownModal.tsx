@@ -118,6 +118,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
 
   useEffect(() => {
     setCampusFilter(initialCampusFilter);
+    setSearch('');
   }, [initialCampusFilter, metric]);
 
   // Index projects by ID for joining risk and leadership action rows
@@ -233,7 +234,10 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
   // Summarize approved campus ceiling, allocated project budget, spend, and reserve per campus
   const campusBudgetBreakdown = useMemo(() => {
     const approvedBudgets = budgets.filter((b) => b.status === 'Approved');
-    return BUDGET_CAMPUS_ORDER.map((campus) => {
+    const visibleCampuses = BUDGET_CAMPUS_ORDER.filter(
+      (campus) => campusFilter === 'ALL' || campus === campusFilter
+    );
+    return visibleCampuses.map((campus) => {
       const list = projects.filter((p) => p.campus === campus);
       const ceiling = approvedBudgets.reduce(
         (s, b) => s + getBudgetAmountForCampus(b, 'approved', campus),
@@ -251,7 +255,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
         unallocated: ceiling - approved,
       };
     });
-  }, [budgets, projects]);
+  }, [budgets, campusFilter, projects]);
 
   // Do not render dialog backdrop until a KPI metric is selected
   if (!metric) return null;
@@ -500,7 +504,13 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
           )}
 
           {isBudgetMetric && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div
+              className={
+                campusBudgetBreakdown.length === 1
+                  ? 'grid grid-cols-1 gap-3 sm:max-w-xs'
+                  : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5'
+              }
+            >
               {campusBudgetBreakdown.map((b) => (
                 <div
                   key={b.campus}
@@ -544,39 +554,47 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredRisks.map((r) => {
-                    const p = projectMap.get(r.project_id);
-                    return (
-                      <tr key={r.id}>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <DepartmentBadge name={getDepartmentName(r.department_id)} />
-                          <p className="mt-1 font-mono font-semibold text-gsl-700">
-                            {p?.project_code ?? '—'}
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <SeverityBadge severity={r.severity} />
-                        </td>
-                        <td className="max-w-md px-4 py-3">
-                          <p className="font-medium text-slate-900">{r.description}</p>
-                          {r.mitigation_plan && (
-                            <p className="mt-1 text-[11px] text-slate-500">
-                              Mitigation: {r.mitigation_plan}
+                  {filteredRisks.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        No open risks match this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRisks.map((r) => {
+                      const p = projectMap.get(r.project_id);
+                      return (
+                        <tr key={r.id}>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <DepartmentBadge name={getDepartmentName(r.department_id)} />
+                            <p className="mt-1 font-mono font-semibold text-gsl-700">
+                              {p?.project_code ?? '—'}
                             </p>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                          {r.risk_owner}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                          {formatDate(r.target_date)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <RiskStatusBadge status={r.status} />
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <SeverityBadge severity={r.severity} />
+                          </td>
+                          <td className="max-w-md px-4 py-3">
+                            <p className="font-medium text-slate-900">{r.description}</p>
+                            {r.mitigation_plan && (
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                Mitigation: {r.mitigation_plan}
+                              </p>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                            {r.risk_owner}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                            {formatDate(r.target_date)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <RiskStatusBadge status={r.status} />
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -593,38 +611,46 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredActions.map((a) => {
-                    const p = projectMap.get(a.project_id);
-                    return (
-                      <tr key={a.id}>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <DepartmentBadge name={getDepartmentName(a.department_id)} />
-                          <p className="mt-1 font-mono font-semibold text-gsl-700">
-                            {p?.project_code ?? '—'}
-                          </p>
-                        </td>
-                        <td className="max-w-md px-4 py-3">
-                          <p className="font-medium text-slate-900">
-                            {a.decision_required}
-                          </p>
-                          {a.impact_if_delayed && (
-                            <p className="mt-1 text-[11px] text-red-700">
-                              Impact if delayed: {a.impact_if_delayed}
+                  {filteredActions.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                        No open leadership actions match this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredActions.map((a) => {
+                      const p = projectMap.get(a.project_id);
+                      return (
+                        <tr key={a.id}>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <DepartmentBadge name={getDepartmentName(a.department_id)} />
+                            <p className="mt-1 font-mono font-semibold text-gsl-700">
+                              {p?.project_code ?? '—'}
                             </p>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                          {a.decision_owner}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                          {formatDate(a.due_date)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <ActionStatusBadge status={a.status} />
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="max-w-md px-4 py-3">
+                            <p className="font-medium text-slate-900">
+                              {a.decision_required}
+                            </p>
+                            {a.impact_if_delayed && (
+                              <p className="mt-1 text-[11px] text-red-700">
+                                Impact if delayed: {a.impact_if_delayed}
+                              </p>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                            {a.decision_owner}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                            {formatDate(a.due_date)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <ActionStatusBadge status={a.status} />
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -645,57 +671,65 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredProjects.map((p) => {
-                    const rem = p.approved_budget - p.actual_spend;
-                    return (
-                      <tr key={p.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3">
-                          <Link
-                            to={`/projects/${p.id}`}
-                            onClick={onClose}
-                            className="font-mono font-semibold text-gsl-700 hover:underline"
+                  {filteredProjects.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                        No projects match this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredProjects.map((p) => {
+                      const rem = p.approved_budget - p.actual_spend;
+                      return (
+                        <tr key={p.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-3">
+                            <Link
+                              to={`/projects/${p.id}`}
+                              onClick={onClose}
+                              className="font-mono font-semibold text-gsl-700 hover:underline"
+                            >
+                              {p.project_code}
+                            </Link>
+                            <p className="font-semibold text-slate-900">{p.name}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <div className="flex flex-col items-start gap-1">
+                              <DepartmentBadge name={getDepartmentName(p.department_id)} />
+                              <CampusBadge campus={p.campus} />
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                            <p>PM: {p.project_manager_name}</p>
+                            <p className="text-[11px] text-slate-500">
+                              Owner: {p.owner_name}
+                            </p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 font-semibold">
+                            {p.percent_complete}%
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <ScheduleBadge status={p.schedule_status} />
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <RagBadge status={p.rag_status} />
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-bold">
+                            {Number(p.priority_score).toFixed(2)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            {formatCurrency(p.approved_budget, true)}
+                          </td>
+                          <td
+                            className={`whitespace-nowrap px-4 py-3 text-right font-semibold ${
+                              rem < 0 ? 'text-red-600' : 'text-emerald-700'
+                            }`}
                           >
-                            {p.project_code}
-                          </Link>
-                          <p className="font-semibold text-slate-900">{p.name}</p>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <div className="flex flex-col items-start gap-1">
-                            <DepartmentBadge name={getDepartmentName(p.department_id)} />
-                            <CampusBadge campus={p.campus} />
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                          <p>PM: {p.project_manager_name}</p>
-                          <p className="text-[11px] text-slate-500">
-                            Owner: {p.owner_name}
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold">
-                          {p.percent_complete}%
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <ScheduleBadge status={p.schedule_status} />
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <RagBadge status={p.rag_status} />
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-bold">
-                          {Number(p.priority_score).toFixed(2)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          {formatCurrency(p.approved_budget, true)}
-                        </td>
-                        <td
-                          className={`whitespace-nowrap px-4 py-3 text-right font-semibold ${
-                            rem < 0 ? 'text-red-600' : 'text-emerald-700'
-                          }`}
-                        >
-                          {formatCurrency(rem, true)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                            {formatCurrency(rem, true)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

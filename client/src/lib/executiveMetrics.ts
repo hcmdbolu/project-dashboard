@@ -18,6 +18,7 @@ import {
 // Shared constants and ownership/schedule helpers
 import {
   BLOCKER_CATEGORIES,
+  formatCurrency,
   getBudgetAmountForCampus,
   getTodayIso,
   hasUnconfirmedOwnership,
@@ -44,6 +45,14 @@ export function getHealthBandStyle(status: HealthBandStatus): {
   bar: string;
   text: string;
 } {
+  if (status === 'No Data') {
+    return {
+      pill: 'bg-slate-100 text-slate-600 border-slate-200',
+      dot: 'bg-slate-400',
+      bar: 'bg-slate-300',
+      text: 'text-slate-500',
+    };
+  }
   if (status === 'On Track') {
     return {
       pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -146,11 +155,76 @@ export function computeEnterpriseHealthScore(params: {
   } = params;
   const today = getTodayIso();
 
+  // Use only the latest reading per tracked metric so older months never dilute current performance
+  const currentOpKpis = selectLatestOperationalKpis(operationalKpis);
+  const approvedCeiling = budgets
+    .filter((b) => b.status === 'Approved')
+    .reduce((s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
+
+  const hasProjects = projects.length > 0;
+  const hasOpKpis = currentOpKpis.length > 0;
+  const hasData = hasProjects || hasOpKpis;
+
+  // Return an honest empty-state score when neither projects nor operational KPIs exist in scope
+  if (!hasData) {
+    return {
+      overallScore: 0,
+      status: 'No Data',
+      trendDelta: null,
+      hasData: false,
+      pillars: [
+        {
+          key: 'strategic',
+          label: 'Strategic Goals',
+          weightLabel: '25%',
+          score: 0,
+          detail: 'No projects in current filter',
+          hasData: false,
+        },
+        {
+          key: 'delivery',
+          label: 'Project Delivery',
+          weightLabel: '25%',
+          score: 0,
+          detail: 'No projects in current filter',
+          hasData: false,
+        },
+        {
+          key: 'budget',
+          label: 'Budget Performance',
+          weightLabel: '20%',
+          score: 0,
+          detail:
+            approvedCeiling > 0
+              ? `${formatCurrency(approvedCeiling, true)} ceiling • 0 projects`
+              : 'No projects in current filter',
+          hasData: false,
+        },
+        {
+          key: 'risk',
+          label: 'Risk Exposure',
+          weightLabel: '15%',
+          score: 0,
+          detail: 'No projects in current filter',
+          hasData: false,
+        },
+        {
+          key: 'operational',
+          label: 'Operational & SLA',
+          weightLabel: '15%',
+          score: 0,
+          detail: 'No operational KPIs in current filter',
+          hasData: false,
+        },
+      ],
+    };
+  }
+
   // 1. Strategic Goal Achievement (25% weight)
-  let strategicScore = 75;
+  let strategicScore = 0;
   let completedWithOutcomes = 0;
   let verifiedAchieved = 0;
-  if (projects.length > 0) {
+  if (hasProjects) {
     let weightedSum = 0;
     let totalWeights = 0;
     projects.forEach((p) => {
@@ -193,9 +267,9 @@ export function computeEnterpriseHealthScore(params: {
   }
 
   // 2. Project Delivery (25% weight): Schedule Adherence (45%) + Velocity (35%) + Milestones (20%)
-  let deliveryScore = 75;
+  let deliveryScore = 0;
   let onScheduleCount = 0;
-  if (projects.length > 0) {
+  if (hasProjects) {
     let velocitySum = 0;
     let milestoneDueCount = 0;
     let milestoneHitCount = 0;
@@ -228,44 +302,43 @@ export function computeEnterpriseHealthScore(params: {
   }
 
   // 3. Budget Performance (20% weight): Ceiling Compliance (40%) + Burn Alignment (40%) + Savings (20%)
-  const approvedCeiling = budgets
-    .filter((b) => b.status === 'Approved')
-    .reduce((s, b) => s + getBudgetAmountForCampus(b, 'approved', campusFilter), 0);
   const totalAllocated = projects.reduce((s, p) => s + Number(p.approved_budget || 0), 0);
   const totalSpend = projects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
-  const avgPct =
-    projects.length > 0
-      ? projects.reduce((s, p) => s + Number(p.percent_complete || 0), 0) / projects.length
-      : 0;
-
-  let ceilingScore = 100;
-  if (approvedCeiling > 0 && totalAllocated > approvedCeiling) {
-    ceilingScore = Math.max(
-      0,
-      100 - ((totalAllocated - approvedCeiling) / approvedCeiling) * 100
-    );
-  } else if (approvedCeiling === 0 && totalAllocated > 0) {
-    // Flag when projects allocate funds before department budget ceiling is approved
-    ceilingScore = 65;
-  }
-
+  const avgPct = hasProjects
+    ? projects.reduce((s, p) => s + Number(p.percent_complete || 0), 0) / projects.length
+    : 0;
   const spendPct = totalAllocated > 0 ? (totalSpend / totalAllocated) * 100 : 0;
-  // Allow 15% buffer (upfront procurement deposits) before penalizing burn outpacing progress
-  const burnOverrunGap = Math.max(0, spendPct - avgPct - 15);
-  const burnScore = Math.max(0, 100 - burnOverrunGap * 2);
-  const savingsCount = projects.filter(
-    (p) =>
-      Number(p.verified_savings_ngn || 0) > 0 ||
-      (p.savings_efficiency || '').trim() !== ''
-  ).length;
-  const savingsRate = projects.length > 0 ? (savingsCount / projects.length) * 100 : 100;
-  const budgetScore = clamp100(ceilingScore * 0.4 + burnScore * 0.4 + savingsRate * 0.2);
+
+  let budgetScore = 0;
+  if (hasProjects) {
+    let ceilingScore = 100;
+    if (approvedCeiling > 0 && totalAllocated > approvedCeiling) {
+      ceilingScore = Math.max(
+        0,
+        100 - ((totalAllocated - approvedCeiling) / approvedCeiling) * 100
+      );
+    } else if (approvedCeiling === 0 && totalAllocated > 0) {
+      // Flag when projects allocate funds before department budget ceiling is approved
+      ceilingScore = 65;
+    }
+
+    // Allow 15% buffer (upfront procurement deposits) before penalizing burn outpacing progress
+    const burnOverrunGap = Math.max(0, spendPct - avgPct - 15);
+    const burnScore = Math.max(0, 100 - burnOverrunGap * 2);
+    const savingsCount = projects.filter(
+      (p) =>
+        Number(p.verified_savings_ngn || 0) > 0 ||
+        (p.savings_efficiency || '').trim() !== ''
+    ).length;
+    const savingsRate = (savingsCount / projects.length) * 100;
+    budgetScore = clamp100(ceilingScore * 0.4 + burnScore * 0.4 + savingsRate * 0.2);
+  }
 
   // 4. Risk Exposure (15% weight): Severity-weighted exposure minus overdue penalties + mitigation bonus
   const openRisks = risks.filter((r) => r.status !== 'Closed');
-  let riskScore = 100;
+  let riskScore = hasProjects ? 100 : 0;
   let mitigatedCount = 0;
-  if (openRisks.length > 0) {
+  if (hasProjects && openRisks.length > 0) {
     let penalty = 0;
     openRisks.forEach((r) => {
       const overdue = Boolean(r.target_date && r.target_date < today);
@@ -283,13 +356,9 @@ export function computeEnterpriseHealthScore(params: {
   }
 
   // 5. Operational & Governance Performance (15% weight): Ops KPIs (55%) + Action SLA (30%) + Hygiene (15%)
-  // Use only the latest reading per tracked metric so older months never dilute current performance
-  const currentOpKpis = selectLatestOperationalKpis(operationalKpis);
-  const opKpiScore =
-    currentOpKpis.length > 0
-      ? currentOpKpis.reduce((s, k) => s + computeKpiAttainmentPct(k), 0) /
-        currentOpKpis.length
-      : 85;
+  const opKpiScore = hasOpKpis
+    ? currentOpKpis.reduce((s, k) => s + computeKpiAttainmentPct(k), 0) / currentOpKpis.length
+    : 0;
 
   const overdueActionsCount = actions.filter(
     (a) => a.status === 'Overdue' || (a.status !== 'Closed' && a.due_date < today)
@@ -302,71 +371,109 @@ export function computeEnterpriseHealthScore(params: {
   const confirmedOwnershipCount = projects.filter(
     (p) => !hasUnconfirmedOwnership(p)
   ).length;
-  const accountabilityScore =
-    projects.length > 0 ? (confirmedOwnershipCount / projects.length) * 100 : 100;
+  const accountabilityScore = hasProjects
+    ? (confirmedOwnershipCount / projects.length) * 100
+    : 100;
 
-  const operationalScore = clamp100(
-    opKpiScore * 0.55 + actionSlaScore * 0.3 + accountabilityScore * 0.15
-  );
+  let operationalScore = 0;
+  if (hasProjects && hasOpKpis) {
+    operationalScore = clamp100(
+      opKpiScore * 0.55 + actionSlaScore * 0.3 + accountabilityScore * 0.15
+    );
+  } else if (hasProjects) {
+    // Normalize remaining active governance weights (Action SLA 0.30, Accountability 0.15) when no Ops KPIs exist
+    operationalScore = clamp100(
+      actionSlaScore * (0.3 / 0.45) + accountabilityScore * (0.15 / 0.45)
+    );
+  } else {
+    // Operational-KPI-only scope (0 projects): base score directly on SLA KPI attainment (and open actions if any)
+    operationalScore =
+      actions.length > 0
+        ? clamp100(opKpiScore * (0.55 / 0.85) + actionSlaScore * (0.3 / 0.85))
+        : clamp100(opKpiScore);
+  }
 
-  // Composite score from weighted pillars
-  const overallScore = clamp100(
-    strategicScore * 0.25 +
-      deliveryScore * 0.25 +
-      budgetScore * 0.2 +
-      riskScore * 0.15 +
-      operationalScore * 0.15
-  );
+  // Composite score from active weighted pillars (avoids inflating operational-only scopes with fake project defaults)
+  const overallScore = hasProjects
+    ? clamp100(
+        strategicScore * 0.25 +
+          deliveryScore * 0.25 +
+          budgetScore * 0.2 +
+          riskScore * 0.15 +
+          operationalScore * 0.15
+      )
+    : operationalScore;
 
-  // Compare against most recent prior snapshot to calculate ▲/▼ trend delta
-  const matchingSnaps = snapshots
-    .filter((s) => (departmentId ? s.department_id === departmentId : s.department_id === null))
-    .sort((a, b) => b.snapshot_date.localeCompare(a.snapshot_date));
+  // Compare against most recent prior snapshot only when viewing all campuses (snapshots are stored org/dept-wide)
+  let trendDelta: number | null = null;
+  if (campusFilter === 'ALL') {
+    const matchingSnaps = snapshots
+      .filter((s) => (departmentId ? s.department_id === departmentId : s.department_id === null))
+      .sort((a, b) => b.snapshot_date.localeCompare(a.snapshot_date));
 
-  const priorSnapshot = matchingSnaps.find((s) => s.snapshot_date < today) ?? matchingSnaps[1];
-  const trendDelta = priorSnapshot
-    ? Math.round((overallScore - Number(priorSnapshot.overall_score)) * 10) / 10
-    : null;
+    const priorSnapshot = matchingSnaps.find((s) => s.snapshot_date < today) ?? matchingSnaps[1];
+    trendDelta = priorSnapshot
+      ? Math.round((overallScore - Number(priorSnapshot.overall_score)) * 10) / 10
+      : null;
+  }
 
   return {
     overallScore,
     status: getHealthBandStatus(overallScore),
     trendDelta,
+    hasData: true,
     pillars: [
       {
         key: 'strategic',
         label: 'Strategic Goals',
         weightLabel: '25%',
         score: strategicScore,
-        detail: `${verifiedAchieved}/${completedWithOutcomes || 0} completed outcomes verified`,
+        detail: hasProjects
+          ? `${verifiedAchieved}/${completedWithOutcomes || 0} completed outcomes verified`
+          : 'No projects in current filter',
+        hasData: hasProjects,
       },
       {
         key: 'delivery',
         label: 'Project Delivery',
         weightLabel: '25%',
         score: deliveryScore,
-        detail: `${onScheduleCount}/${projects.length} on-schedule velocity`,
+        detail: hasProjects
+          ? `${onScheduleCount}/${projects.length} on-schedule velocity`
+          : 'No projects in current filter',
+        hasData: hasProjects,
       },
       {
         key: 'budget',
         label: 'Budget Performance',
         weightLabel: '20%',
         score: budgetScore,
-        detail: `${Math.round(spendPct)}% spend vs ${Math.round(avgPct)}% avg progress`,
+        detail: hasProjects
+          ? `${Math.round(spendPct)}% spend vs ${Math.round(avgPct)}% avg progress`
+          : approvedCeiling > 0
+          ? `${formatCurrency(approvedCeiling, true)} ceiling • 0 projects`
+          : 'No projects in current filter',
+        hasData: hasProjects,
       },
       {
         key: 'risk',
         label: 'Risk Exposure',
         weightLabel: '15%',
         score: riskScore,
-        detail: `${openRisks.length} open (${mitigatedCount} actively mitigated)`,
+        detail: hasProjects
+          ? `${openRisks.length} open (${mitigatedCount} actively mitigated)`
+          : 'No projects in current filter',
+        hasData: hasProjects,
       },
       {
         key: 'operational',
         label: 'Operational & SLA',
         weightLabel: '15%',
         score: operationalScore,
-        detail: `${currentOpKpis.length} Ops KPIs • ${overdueActionsCount} overdue decisions`,
+        detail: hasOpKpis
+          ? `${currentOpKpis.length} Ops KPIs • ${overdueActionsCount} overdue decisions`
+          : `No Ops KPIs • ${overdueActionsCount} overdue decisions`,
+        hasData: true,
       },
     ],
   };
@@ -438,17 +545,21 @@ export function computeDepartmentScorecard(params: {
       const burnDeltaPct = Math.round(spendPct - avgPct);
 
       // Select most urgent human-readable intervention summary for the row
-      let topActionNote = 'Operating within target bands';
-      const firstOverdue = deptActions.find(
-        (a) => a.status !== 'Closed' && (a.status === 'Overdue' || a.due_date < today)
-      );
-      if (firstOverdue) {
-        topActionNote = firstOverdue.decision_required;
-      } else if (criticalRisks > 0) {
-        const crit = deptRisks.find((r) => r.status !== 'Closed' && r.severity === 'Critical');
-        topActionNote = crit?.description ?? 'Mitigate critical risk exposure';
-      } else if (deptBudgets.some((b) => b.status === 'Pending Approval')) {
-        topActionNote = 'Department budget ceiling awaiting approval';
+      let topActionNote = health.hasData
+        ? 'Operating within target bands'
+        : 'No initiatives in current filter';
+      if (health.hasData) {
+        const firstOverdue = deptActions.find(
+          (a) => a.status !== 'Closed' && (a.status === 'Overdue' || a.due_date < today)
+        );
+        if (firstOverdue) {
+          topActionNote = firstOverdue.decision_required;
+        } else if (criticalRisks > 0) {
+          const crit = deptRisks.find((r) => r.status !== 'Closed' && r.severity === 'Critical');
+          topActionNote = crit?.description ?? 'Mitigate critical risk exposure';
+        } else if (deptBudgets.some((b) => b.status === 'Pending Approval')) {
+          topActionNote = 'Department budget ceiling awaiting approval';
+        }
       }
 
       const pillarMap = Object.fromEntries(health.pillars.map((p) => [p.key, p.score]));
@@ -467,11 +578,16 @@ export function computeDepartmentScorecard(params: {
         overdueActions,
         burnDeltaPct,
         status: health.status,
+        hasData: health.hasData,
         topActionNote,
       };
     })
-    // Sort ascending so lowest-scoring departments requiring intervention appear first
-    .sort((a, b) => a.overallScore - b.overallScore);
+    // Sort active departments ascending (lowest-scoring requiring intervention first); empty rows at bottom
+    .sort((a, b) => {
+      if (a.hasData !== b.hasData) return a.hasData ? -1 : 1;
+      if (!a.hasData) return a.department.name.localeCompare(b.department.name);
+      return a.overallScore - b.overallScore;
+    });
 }
 
 // Ranks top 5 urgent leadership decisions & critical blockers and totals stalled project budgets

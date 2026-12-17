@@ -41,7 +41,9 @@ export const UpcomingMilestonesCard: React.FC<UpcomingMilestonesCardProps> = ({
       <div className="divide-y divide-slate-100">
         {milestones.length === 0 ? (
           <p className="px-5 py-8 text-center text-sm text-slate-400">
-            All active milestones are completed.
+            {projects.length === 0
+              ? 'No projects in current filter.'
+              : 'All active milestones are completed.'}
           </p>
         ) : (
           milestones.map(({ project, date, label }) => {

@@ -55,10 +55,26 @@ function computePillarScores(
 ): ScoreRow {
   // Current ISO date (YYYY-MM-DD) in Africa/Lagos for due-date comparisons
   const today = getLagosTodayIso();
+  const currentOpKpis = selectLatestOpKpis(opKpis);
+  const hasProjects = projects.length > 0;
+  const hasOpKpis = currentOpKpis.length > 0;
+
+  // Return zeroed scores when neither initiatives nor operational KPIs exist in scope
+  if (!hasProjects && !hasOpKpis) {
+    return {
+      department_id: deptId,
+      overall_score: 0,
+      strategic_score: 0,
+      delivery_score: 0,
+      budget_score: 0,
+      risk_score: 0,
+      operational_score: 0,
+    };
+  }
 
   // --- Pillar 1: Strategic Goal Achievement (25% weight) ---
-  let strategicScore = 75;
-  if (projects.length > 0) {
+  let strategicScore = 0;
+  if (hasProjects) {
     let weightedSum = 0;
     let weightTotal = 0;
     let verifiedCount = 0;
@@ -100,8 +116,8 @@ function computePillarScores(
   }
 
   // --- Pillar 2: Project Delivery Performance (25% weight) ---
-  let deliveryScore = 75;
-  if (projects.length > 0) {
+  let deliveryScore = 0;
+  if (hasProjects) {
     let onScheduleCount = 0;
     let velocitySum = 0;
     let milestoneDueCount = 0;
@@ -154,43 +170,44 @@ function computePillarScores(
   }
 
   // --- Pillar 3: Budget & Financial Performance (20% weight) ---
-  const approvedCeiling = budgets
-    .filter((b) => b.status === 'Approved')
-    .reduce((s, b) => s + Number(b.approved_amount || 0), 0);
-  const totalAllocated = projects.reduce((s, p) => s + Number(p.approved_budget || 0), 0);
-  const totalSpend = projects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
-  const avgPct =
-    projects.length > 0
-      ? projects.reduce((s, p) => s + Number(p.percent_complete || 0), 0) / projects.length
-      : 0;
+  let budgetScore = 0;
+  if (hasProjects) {
+    const approvedCeiling = budgets
+      .filter((b) => b.status === 'Approved')
+      .reduce((s, b) => s + Number(b.approved_amount || 0), 0);
+    const totalAllocated = projects.reduce((s, p) => s + Number(p.approved_budget || 0), 0);
+    const totalSpend = projects.reduce((s, p) => s + Number(p.actual_spend || 0), 0);
+    const avgPct =
+      projects.reduce((s, p) => s + Number(p.percent_complete || 0), 0) / projects.length;
 
-  // Penalize ceiling overruns or missing approved ceiling
-  let ceilingScore = 100;
-  if (approvedCeiling > 0 && totalAllocated > approvedCeiling) {
-    const overrunRatio = (totalAllocated - approvedCeiling) / approvedCeiling;
-    ceilingScore = Math.max(0, 100 - overrunRatio * 100);
-  } else if (approvedCeiling === 0 && totalAllocated > 0) {
-    ceilingScore = 65;
+    // Penalize ceiling overruns or missing approved ceiling
+    let ceilingScore = 100;
+    if (approvedCeiling > 0 && totalAllocated > approvedCeiling) {
+      const overrunRatio = (totalAllocated - approvedCeiling) / approvedCeiling;
+      ceilingScore = Math.max(0, 100 - overrunRatio * 100);
+    } else if (approvedCeiling === 0 && totalAllocated > 0) {
+      ceilingScore = 65;
+    }
+
+    // Penalize burn rate if actual spend % leads physical completion % by > 15 points
+    const spendPct = totalAllocated > 0 ? (totalSpend / totalAllocated) * 100 : 0;
+    const burnGap = Math.max(0, spendPct - avgPct - 15);
+    const burnScore = Math.max(0, 100 - burnGap * 2);
+
+    // Measure fraction of projects tracking verified or documented cost efficiency savings
+    const savingsCount = projects.filter(
+      (p) =>
+        Number(p.verified_savings_ngn || 0) > 0 ||
+        String(p.savings_efficiency || '').trim() !== ''
+    ).length;
+    const savingsRate = (savingsCount / projects.length) * 100;
+    budgetScore = clamp100(ceilingScore * 0.4 + burnScore * 0.4 + savingsRate * 0.2);
   }
-
-  // Penalize burn rate if actual spend % leads physical completion % by > 15 points
-  const spendPct = totalAllocated > 0 ? (totalSpend / totalAllocated) * 100 : 0;
-  const burnGap = Math.max(0, spendPct - avgPct - 15);
-  const burnScore = Math.max(0, 100 - burnGap * 2);
-
-  // Measure fraction of projects tracking verified or documented cost efficiency savings
-  const savingsCount = projects.filter(
-    (p) =>
-      Number(p.verified_savings_ngn || 0) > 0 ||
-      String(p.savings_efficiency || '').trim() !== ''
-  ).length;
-  const savingsRate = projects.length > 0 ? (savingsCount / projects.length) * 100 : 100;
-  const budgetScore = clamp100(ceilingScore * 0.4 + burnScore * 0.4 + savingsRate * 0.2);
 
   // --- Pillar 4: Risk Exposure Health (15% weight) ---
   const openRisks = risks.filter((r) => r.status !== 'Closed');
-  let riskScore = 100;
-  if (openRisks.length > 0) {
+  let riskScore = hasProjects ? 100 : 0;
+  if (hasProjects && openRisks.length > 0) {
     let penalty = 0;
     let mitigatedCount = 0;
     for (const r of openRisks) {
@@ -212,9 +229,8 @@ function computePillarScores(
   }
 
   // --- Pillar 5: Operational & Governance Performance (15% weight) ---
-  const currentOpKpis = selectLatestOpKpis(opKpis);
-  let opKpiScore = 85;
-  if (currentOpKpis.length > 0) {
+  let opKpiScore = 0;
+  if (hasOpKpis) {
     let sum = 0;
     for (const k of currentOpKpis) {
       const target = Number(k.target_value || 0);
@@ -243,7 +259,7 @@ function computePillarScores(
 
   // Measure project accountability hygiene (PM, Tech Lead, and Approver confirmed)
   let accountabilityScore = 100;
-  if (projects.length > 0) {
+  if (hasProjects) {
     const confirmed = projects.filter((p) => {
       const tech = String(p.technical_lead_name || '').trim().toLowerCase();
       const auth = String(p.approval_authority || '').trim().toLowerCase();
@@ -260,18 +276,32 @@ function computePillarScores(
     accountabilityScore = (confirmed / projects.length) * 100;
   }
 
-  const operationalScore = clamp100(
-    opKpiScore * 0.55 + actionSlaScore * 0.3 + accountabilityScore * 0.15
-  );
+  let operationalScore = 0;
+  if (hasProjects && hasOpKpis) {
+    operationalScore = clamp100(
+      opKpiScore * 0.55 + actionSlaScore * 0.3 + accountabilityScore * 0.15
+    );
+  } else if (hasProjects) {
+    operationalScore = clamp100(
+      actionSlaScore * (0.3 / 0.45) + accountabilityScore * (0.15 / 0.45)
+    );
+  } else {
+    operationalScore =
+      actions.length > 0
+        ? clamp100(opKpiScore * (0.55 / 0.85) + actionSlaScore * (0.3 / 0.85))
+        : clamp100(opKpiScore);
+  }
 
-  // Combine all 5 pillars into the composite Enterprise Health Score (0-100)
-  const overallScore = clamp100(
-    strategicScore * 0.25 +
-      deliveryScore * 0.25 +
-      budgetScore * 0.2 +
-      riskScore * 0.15 +
-      operationalScore * 0.15
-  );
+  // Combine active pillars into the composite Enterprise Health Score (0-100)
+  const overallScore = hasProjects
+    ? clamp100(
+        strategicScore * 0.25 +
+          deliveryScore * 0.25 +
+          budgetScore * 0.2 +
+          riskScore * 0.15 +
+          operationalScore * 0.15
+      )
+    : operationalScore;
 
   return {
     department_id: deptId,
@@ -313,27 +343,37 @@ export async function captureAllHealthSnapshots(): Promise<number> {
   const budgets = budRes.data ?? [];
   const opKpis = kpiRes.data ?? [];
 
-  // Build 1 enterprise row (department_id = null) + 1 row per department
-  const rows: Array<ScoreRow & { snapshot_date: string }> = [
-    {
+  // Build enterprise + per-department rows only for scopes that actually have data (prevents fake 0/86 trend rows)
+  const rows: Array<ScoreRow & { snapshot_date: string }> = [];
+  if (projects.length > 0 || selectLatestOpKpis(opKpis).length > 0) {
+    rows.push({
       ...computePillarScores(projects, risks, actions, budgets, opKpis, null),
       snapshot_date: today,
-    },
-    ...departments.map((d) => ({
+    });
+  }
+  for (const d of departments) {
+    const deptProjects = projects.filter((p) => p.department_id === d.id);
+    const deptProjectIds = new Set(deptProjects.map((p) => p.id));
+    const deptOpKpis = opKpis.filter((k) => k.department_id === d.id);
+    if (deptProjects.length === 0 && selectLatestOpKpis(deptOpKpis).length === 0) {
+      continue;
+    }
+    rows.push({
       ...computePillarScores(
-        projects.filter((p) => p.department_id === d.id),
-        risks.filter((r) => r.department_id === d.id),
-        actions.filter((a) => a.department_id === d.id),
+        deptProjects,
+        risks.filter((r) => r.department_id === d.id || deptProjectIds.has(r.project_id)),
+        actions.filter((a) => a.department_id === d.id || deptProjectIds.has(a.project_id)),
         budgets.filter((b) => b.department_id === d.id),
-        opKpis.filter((k) => k.department_id === d.id),
+        deptOpKpis,
         d.id
       ),
       snapshot_date: today,
-    })),
-  ];
+    });
+  }
 
   // Replace any existing snapshot from today cleanly before inserting updated scores
   await supabase.from('health_score_snapshots').delete().eq('snapshot_date', today);
+  if (rows.length === 0) return 0;
   const { error: insertErr } = await supabase.from('health_score_snapshots').insert(rows);
   if (insertErr) throw insertErr;
   return rows.length;
@@ -386,27 +426,36 @@ router.get('/health', async (req, res, next) => {
       ? kpiRes.data ?? []
       : (kpiRes.data ?? []).filter((k) => k.department_id === req.user?.departmentId);
 
-    const overall = computePillarScores(
-      scopedProjects,
-      scopedRisks,
-      scopedActions,
-      scopedBudgets,
-      scopedOpKpis,
-      isOrgWide ? null : req.user?.departmentId ?? null
-    );
-
-    const departmentScores = scopedDepts.map((d) => ({
-      department_name: d.name,
-      department_code: d.code,
+    const overall = {
       ...computePillarScores(
-        scopedProjects.filter((p) => p.department_id === d.id),
-        scopedRisks.filter((r) => r.department_id === d.id),
-        scopedActions.filter((a) => a.department_id === d.id),
-        scopedBudgets.filter((b) => b.department_id === d.id),
-        scopedOpKpis.filter((k) => k.department_id === d.id),
-        d.id
+        scopedProjects,
+        scopedRisks,
+        scopedActions,
+        scopedBudgets,
+        scopedOpKpis,
+        isOrgWide ? null : req.user?.departmentId ?? null
       ),
-    }));
+      has_data: scopedProjects.length > 0 || selectLatestOpKpis(scopedOpKpis).length > 0,
+    };
+
+    const departmentScores = scopedDepts.map((d) => {
+      const deptProjects = scopedProjects.filter((p) => p.department_id === d.id);
+      const deptProjectIds = new Set(deptProjects.map((p) => p.id));
+      const deptOpKpis = scopedOpKpis.filter((k) => k.department_id === d.id);
+      return {
+        department_name: d.name,
+        department_code: d.code,
+        has_data: deptProjects.length > 0 || selectLatestOpKpis(deptOpKpis).length > 0,
+        ...computePillarScores(
+          deptProjects,
+          scopedRisks.filter((r) => r.department_id === d.id || deptProjectIds.has(r.project_id)),
+          scopedActions.filter((a) => a.department_id === d.id || deptProjectIds.has(a.project_id)),
+          scopedBudgets.filter((b) => b.department_id === d.id),
+          deptOpKpis,
+          d.id
+        ),
+      };
+    });
 
     res.json({
       overall,

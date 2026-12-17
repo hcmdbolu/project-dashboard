@@ -61,6 +61,7 @@ export const BudgetsPage: React.FC = () => {
   const {
     departments,
     budgets,
+    allVisibleBudgets,
     allVisibleProjects,
     selectedDepartmentId,
     setSelectedDepartmentId,
@@ -220,32 +221,34 @@ export const BudgetsPage: React.FC = () => {
     const norm = fiscalPeriod.trim().replace(/\s+/g, ' ').toLowerCase();
     if (!proposalDeptId || !norm) return null;
     return (
-      budgets.find(
+      allVisibleBudgets.find(
         (b) =>
           b.department_id === proposalDeptId &&
           b.fiscal_period.trim().toLowerCase() === norm &&
           b.id !== editingBudget?.id
       ) ?? null
     );
-  }, [budgets, editingBudget?.id, fiscalPeriod, proposalDeptId]);
+  }, [allVisibleBudgets, editingBudget?.id, fiscalPeriod, proposalDeptId]);
+
+  const isRowExpanded = (id: string) => expandedIds[id] ?? campusFilter !== 'ALL';
 
   const toggleExpanded = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedIds((prev) => ({
+      ...prev,
+      [id]: !(prev[id] ?? campusFilter !== 'ALL'),
+    }));
   };
 
   const allExpanded =
-    visibleBudgets.length > 0 && visibleBudgets.every((b) => Boolean(expandedIds[b.id]));
+    visibleBudgets.length > 0 && visibleBudgets.every((b) => isRowExpanded(b.id));
 
   const toggleExpandAll = () => {
-    if (allExpanded) {
-      setExpandedIds({});
-    } else {
-      const next: Record<string, boolean> = {};
-      visibleBudgets.forEach((b) => {
-        next[b.id] = true;
-      });
-      setExpandedIds(next);
-    }
+    const nextState = !allExpanded;
+    const next: Record<string, boolean> = {};
+    visibleBudgets.forEach((b) => {
+      next[b.id] = nextState;
+    });
+    setExpandedIds(next);
   };
 
   // Open modal to edit an existing whole-department budget (with its campus breakdown) or propose a new one
@@ -267,7 +270,7 @@ export const BudgetsPage: React.FC = () => {
           ? selectedDepartmentId
           : departments[0]?.id ?? ''
         : departmentId ?? '';
-      const latestPeriod = budgets[0]?.fiscal_period || '2026/2027 Session';
+      const latestPeriod = allVisibleBudgets[0]?.fiscal_period || '2026/2027 Session';
       setProposalDeptId(defaultDept);
       setFiscalPeriod(latestPeriod);
       setCampusProposedInputs(mapToInputStrings(createEmptyCampusBudgets()));
@@ -370,7 +373,10 @@ export const BudgetsPage: React.FC = () => {
             <MapPin className="h-3.5 w-3.5 text-slate-400" />
             <select
               value={campusFilter}
-              onChange={(e) => setCampusFilter(e.target.value as Campus | 'ALL')}
+              onChange={(e) => {
+                setCampusFilter(e.target.value as Campus | 'ALL');
+                setExpandedIds({});
+              }}
               aria-label="Filter budgets by campus"
               className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
             >
@@ -389,6 +395,7 @@ export const BudgetsPage: React.FC = () => {
               onClick={() => {
                 if (isOrgWide) setSelectedDepartmentId('ALL');
                 setCampusFilter('ALL');
+                setExpandedIds({});
               }}
               className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
             >
@@ -431,7 +438,7 @@ export const BudgetsPage: React.FC = () => {
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               {campusFilter === 'ALL'
                 ? 'Approved Ceiling'
-                : `${campusFilter} Ceiling`}
+                : `${campusFilter === 'All Campuses' ? 'Shared Pool' : campusFilter} Ceiling`}
             </span>
             <div className="flex items-center gap-1.5">
               <Wallet className="h-4 w-4 text-gsl-700" />
@@ -488,7 +495,7 @@ export const BudgetsPage: React.FC = () => {
           <p className="mt-1 text-[11px] tabular-nums text-slate-500">
             {metrics.totalAllocated > 0
               ? `${Math.round((metrics.totalSpend / metrics.totalAllocated) * 100)}% utilized`
-              : '0% utilized'}
+              : 'No allocation'}
           </p>
         </div>
 
@@ -570,7 +577,7 @@ export const BudgetsPage: React.FC = () => {
                   (isSuperAdmin ||
                     (budget.department_id === departmentId && budget.status !== 'Approved'));
 
-                const isExpanded = Boolean(expandedIds[budget.id]) || campusFilter !== 'ALL';
+                const isExpanded = isRowExpanded(budget.id);
                 const activeCampusMap =
                   budget.status === 'Approved' ? campusApproved : campusProposed;
                 const activeCampusPills = BUDGET_CAMPUS_ORDER.filter(

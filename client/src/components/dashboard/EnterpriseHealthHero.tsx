@@ -64,11 +64,21 @@ export const EnterpriseHealthHero: React.FC<EnterpriseHealthHeroProps> = ({
       {/* Top row: Overall composite health score, status pill, trend delta, and actions */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl border border-gsl-200/80 bg-gsl-50 text-gsl-900">
+          <div
+            className={`flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl border ${
+              health.hasData
+                ? 'border-gsl-200/80 bg-gsl-50 text-gsl-900'
+                : 'border-slate-200 bg-slate-50 text-slate-400'
+            }`}
+          >
             <span className="text-xl font-bold leading-none tabular-nums">
-              {health.overallScore}%
+              {health.hasData ? `${health.overallScore}%` : '—'}
             </span>
-            <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-gsl-700">
+            <span
+              className={`mt-0.5 text-[10px] font-medium uppercase tracking-wider ${
+                health.hasData ? 'text-gsl-700' : 'text-slate-400'
+              }`}
+            >
               Health
             </span>
           </div>
@@ -137,8 +147,11 @@ export const EnterpriseHealthHero: React.FC<EnterpriseHealthHeroProps> = ({
       {/* 5-column weighted outcome pillar grid */}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {health.pillars.map((pillar) => {
+          const pillarHasData = health.hasData && pillar.hasData !== false;
           const pStyle = getHealthBandStyle(
-            pillar.score >= 80
+            !pillarHasData
+              ? 'No Data'
+              : pillar.score >= 80
               ? 'On Track'
               : pillar.score >= 60
               ? 'Attention Needed'
@@ -166,12 +179,12 @@ export const EnterpriseHealthHero: React.FC<EnterpriseHealthHeroProps> = ({
                 </div>
               </div>
               <p className={`mt-2 text-lg font-bold tabular-nums ${pStyle.text}`}>
-                {pillar.score}%
+                {pillarHasData ? `${pillar.score}%` : '—'}
               </p>
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${pStyle.bar}`}
-                  style={{ width: `${pillar.score}%` }}
+                  style={{ width: `${pillarHasData ? pillar.score : 0}%` }}
                 />
               </div>
               <p className="mt-1.5 truncate text-[11px] text-slate-500" title={pillar.detail}>

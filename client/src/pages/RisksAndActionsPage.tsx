@@ -104,30 +104,30 @@ export const RisksAndActionsPage: React.FC = () => {
     [projects]
   );
 
+  const campusRisks = useMemo(() => {
+    if (campusFilter === 'ALL') return risks;
+    return risks.filter((r) => projectMap.get(r.project_id)?.campus === campusFilter);
+  }, [campusFilter, projectMap, risks]);
+
   const filteredRisks = useMemo(() => {
-    return risks.filter((r) => {
-      if (riskFilter !== 'ALL' && r.status !== riskFilter) return false;
-      if (campusFilter !== 'ALL') {
-        const proj = projectMap.get(r.project_id);
-        if (!proj || proj.campus !== campusFilter) return false;
-      }
-      return true;
-    });
-  }, [campusFilter, projectMap, riskFilter, risks]);
+    if (riskFilter === 'ALL') return campusRisks;
+    return campusRisks.filter((r) => r.status === riskFilter);
+  }, [campusRisks, riskFilter]);
+
+  const campusActions = useMemo(() => {
+    if (campusFilter === 'ALL') return actions;
+    return actions.filter((a) => projectMap.get(a.project_id)?.campus === campusFilter);
+  }, [actions, campusFilter, projectMap]);
 
   const filteredActions = useMemo(() => {
-    return actions.filter((a) => {
-      if (campusFilter !== 'ALL') {
-        const proj = projectMap.get(a.project_id);
-        if (!proj || proj.campus !== campusFilter) return false;
-      }
-      if (actionFilter === 'ALL') return true;
+    if (actionFilter === 'ALL') return campusActions;
+    return campusActions.filter((a) => {
       if (actionFilter === 'Overdue') {
         return a.status === 'Overdue' || (a.status !== 'Closed' && isPastDue(a.due_date));
       }
       return a.status === actionFilter;
     });
-  }, [actionFilter, actions, campusFilter, projectMap]);
+  }, [actionFilter, campusActions]);
 
   const hasFilters =
     (isOrgWide && selectedDepartmentId !== 'ALL') ||
@@ -154,7 +154,9 @@ export const RisksAndActionsPage: React.FC = () => {
   const handleOpenRiskModal = () => {
     setNewRisk((prev) => ({
       ...prev,
-      project_id: prev.project_id || editableProjects[0]?.id || '',
+      project_id: editableProjects.some((p) => p.id === prev.project_id)
+        ? prev.project_id
+        : editableProjects[0]?.id || '',
     }));
     setRiskModalOpen(true);
   };
@@ -162,7 +164,9 @@ export const RisksAndActionsPage: React.FC = () => {
   const handleOpenActionModal = () => {
     setNewAction((prev) => ({
       ...prev,
-      project_id: prev.project_id || editableProjects[0]?.id || '',
+      project_id: editableProjects.some((p) => p.id === prev.project_id)
+        ? prev.project_id
+        : editableProjects[0]?.id || '',
     }));
     setActionModalOpen(true);
   };
@@ -240,7 +244,7 @@ export const RisksAndActionsPage: React.FC = () => {
             }`}
           >
             <ShieldAlert className="h-3.5 w-3.5" />
-            Risks ({risks.length})
+            Risks ({campusRisks.length})
           </button>
           <button
             type="button"
@@ -252,7 +256,7 @@ export const RisksAndActionsPage: React.FC = () => {
             }`}
           >
             <CheckSquare className="h-3.5 w-3.5" />
-            Leadership Actions ({actions.length})
+            Leadership Actions ({campusActions.length})
           </button>
         </div>
 

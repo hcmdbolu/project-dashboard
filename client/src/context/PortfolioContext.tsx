@@ -63,10 +63,13 @@ interface PortfolioContextValue {
   categories: CategoryItem[];
   profiles: Profile[];
   budgets: DepartmentBudget[];
+  allVisibleBudgets: DepartmentBudget[];
   projects: Project[];
   allVisibleProjects: Project[];
   risks: Risk[];
+  allVisibleRisks: Risk[];
   actions: LeadershipAction[];
+  allVisibleActions: LeadershipAction[];
   auditLogs: AuditLog[];
   strategicPillars: StrategicPillar[];
   operationalKpis: DepartmentOperationalKpi[];
@@ -684,6 +687,21 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return allVisibleProjects.filter((p) => p.department_id === selectedDepartmentId);
   }, [allVisibleProjects, isOrgWide, selectedDepartmentId]);
 
+  const allVisibleProjectIds = useMemo(
+    () => new Set(allVisibleProjects.map((p) => p.id)),
+    [allVisibleProjects]
+  );
+
+  const allVisibleRisks = useMemo(
+    () => rawRisks.filter((r) => allVisibleProjectIds.has(r.project_id)),
+    [rawRisks, allVisibleProjectIds]
+  );
+
+  const allVisibleActions = useMemo(
+    () => rawActions.filter((a) => allVisibleProjectIds.has(a.project_id)),
+    [rawActions, allVisibleProjectIds]
+  );
+
   const visibleProjectIds = useMemo(
     () => new Set(visibleProjects.map((p) => p.id)),
     [visibleProjects]
@@ -699,13 +717,16 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [rawActions, visibleProjectIds]
   );
 
-  const visibleBudgets = useMemo(() => {
-    const roleScoped = isOrgWide
+  const allVisibleBudgets = useMemo(() => {
+    return isOrgWide
       ? budgets
       : budgets.filter((b) => b.department_id === departmentId);
-    if (selectedDepartmentId === 'ALL') return roleScoped;
-    return roleScoped.filter((b) => b.department_id === selectedDepartmentId);
-  }, [budgets, departmentId, isOrgWide, selectedDepartmentId]);
+  }, [budgets, departmentId, isOrgWide]);
+
+  const visibleBudgets = useMemo(() => {
+    if (!isOrgWide || selectedDepartmentId === 'ALL') return allVisibleBudgets;
+    return allVisibleBudgets.filter((b) => b.department_id === selectedDepartmentId);
+  }, [allVisibleBudgets, isOrgWide, selectedDepartmentId]);
 
   const visibleOperationalKpis = useMemo(() => {
     const roleScoped = isOrgWide
@@ -2106,10 +2127,13 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         categories,
         profiles,
         budgets: visibleBudgets,
+        allVisibleBudgets,
         projects: visibleProjects,
         allVisibleProjects,
         risks: visibleRisks,
+        allVisibleRisks,
         actions: visibleActions,
+        allVisibleActions,
         auditLogs,
         strategicPillars,
         operationalKpis: visibleOperationalKpis,
